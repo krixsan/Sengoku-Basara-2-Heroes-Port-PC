@@ -1,0 +1,61 @@
+# Source code — never
+*.cpp
+*.cxx
+*.inl
+*.pdb
+*.map
+!*.html
+
+# Engine & internal
+01_REPOS/
+02_PROJECT/
+03_BUILD/
+04_LOGS/
+05_TOOLS/
+07_SCRIPTS/
+
+# Copyrighted & user local data
+00_GAME_DUMP/
+mc0/
+mc1/
+*.gs
+*.gs.xz
+*.gs.zst
+*.wav
+*.log
+bug_manual_*/
+bug_auto_*/
+
+# Mods (keep mods/README.md tracked, ignore user-installed packs & state)
+mods/*/
+mods/mods_state.ini
+!mods/README.md
+
+# Build artifacts
+dist/
+*.zip
+*.exe
+*.dll
+
+# Internal config
+basara2.ini
+controls.ini
+HANDOFF.md
+
+# Caches
+cache/
+textures/*/dumps/
+textures/*/replacements/
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python
+__pycache__/
+*.pyc
+
+# VSCode
+.vscode/
+.vs/
