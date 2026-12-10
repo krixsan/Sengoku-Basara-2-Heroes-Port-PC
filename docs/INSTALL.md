@@ -109,7 +109,7 @@ The game boots directly to the Capcom / title screen and is immediately playable
 ## 💾 Step 6 — Save & Mods / Save Data & Mod
 
 - **Automatic Saves / Save Otomatis:** In-game saves are stored persistently inside the `mc0/` folder in your port directory. *(Save game otomatis tersimpan di folder `mc0/`.)*
-- **Import Old PCSX2 Saves / Impor Save Lama:** Open `Basara2_Launcher.exe` → **Save Data** tab → click **Import `.ps2`** to bring over existing `SLPM-66848` saves. You can also create/restore ZIP backups there.
+- **Import Old PS2 Saves / Impor Save Lama:** Open `Basara2_Launcher.exe` → **Save Data** tab → click **Import `.ps2`** to bring over existing `SLPM-66848` saves. You can also create/restore ZIP backups there.
 - **Install Mods / Pasang Mod:** Place unpacked mod packs into `mods/` and enable them in the launcher's **Mods** tab (or press **Reload Mods** inside `F1`). See [Mod Installation Guide](MODS.md) for details.
 
 ---
