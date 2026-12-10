@@ -6,14 +6,6 @@
 *.map
 !*.html
 
-# Engine & internal
-01_REPOS/
-02_PROJECT/
-03_BUILD/
-04_LOGS/
-05_TOOLS/
-07_SCRIPTS/
-
 # Copyrighted & user local data
 00_GAME_DUMP/
 mc0/
