@@ -25,6 +25,7 @@ name = "My Custom Pack"
 author = "AuthorName"
 version = "1.0.0"
 description = "Custom UI or audio pack"
+language = "en" # Optional: "*", "en", or "id"
 target = "SLPM-66848"
 enabled = true
 

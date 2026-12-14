@@ -41,11 +41,19 @@ my_custom_pack = 1
 
 ---
 
-## 📦 Example Mod / Contoh Mod (v1.1)
+## 🎨 Official Localized 2D UI Texture Packs (`Basara2_UI_Texture_Packs.zip`)
 
-**EN:** No pre-built texture packs are bundled in `v1.0.0`. A lightweight example mod using original placeholder assets is planned for `v1.1` to demonstrate the folder structure. In the meantime, you can install community-created packs or build your own original packs under `mods/`.
+**EN:** Available as an optional download alongside `v1.1.0`, **`Basara2_UI_Texture_Packs.zip`** bundles two clean-vector 2D UI packs (`mods/english_ui/` and `mods/indonesia_ui/`). Both packs automatically match your selected **In-Game Text Language** (`English` or `Bahasa Indonesia`):
 
-**ID:** Paket rilis `v1.0.0` tidak menyertakan paket tekstur tambahan. Contoh mod ringan beraset orisinal rencananya akan ditambahkan di versi `v1.1`. Saat ini kamu sudah bisa memasang paket mod komunitas atau membuat mod orisinal sendiri di dalam folder `mods/`.
+1. Download **`Basara2_UI_Texture_Packs.zip`** from the [Releases](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC/releases) page.
+2. **If using RecompLauncher:** Click **Open Mods Folder** in RecompLauncher and extract `english_ui/` and `indonesia_ui/` inside it (or extract the ZIP into your install directory; **Load Replacement Textures** is already enabled by default in RecompLauncher).
+3. **If using Portable ZIP (`Basara2_Launcher.exe`):** Extract `Basara2_UI_Texture_Packs.zip` directly into your port folder (`C:\Games\Basara2PC\`), enable **Load Replacement Textures** and **Mods Enabled**, then click **PLAY** (or press `F1` → **Reload Mods**).
+
+**ID:** Paket opsional **`Basara2_UI_Texture_Packs.zip`** di halaman Releases berisi paket tekstur menu 2D vektor bersih (`mods/english_ui/` dan `mods/indonesia_ui/`) yang otomatis menyesuaikan pilihan **In-Game Text Language**:
+
+1. Unduh **`Basara2_UI_Texture_Packs.zip`** dari tab Releases.
+2. **Pengguna RecompLauncher:** Klik **Open Mods Folder** lalu ekstrak `english_ui/` dan `indonesia_ui/` ke dalamnya.
+3. **Pengguna ZIP Portabel:** Ekstrak `Basara2_UI_Texture_Packs.zip` langsung ke folder port (`C:\Games\Basara2PC\`), pastikan **Load Replacement Textures** aktif di Launcher / `F1`, lalu klik **PLAY**.
 
 ---
 

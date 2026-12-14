@@ -1,13 +1,13 @@
 # ⚠️ Known Issues / Masalah yang Diketahui
 
-## 📋 Current Limitations (v1.0.0) / Limitasi Versi 1.0.0
+## 📋 Current Limitations (v1.1.0) / Limitasi Versi 1.1.0
 
 | Issue / Masalah | Workaround / Solusi Sementara | Status |
 |---|---|---|
-| **Windows Only:** Linux, macOS, and Android builds are not supported in v1.0. *(Belum mendukung Linux, macOS, atau Android di v1.0.)* | Run on Windows 10/11 64-bit PCs. | **Planned** |
+| **Windows Only:** Linux, macOS, and Android builds are not supported in v1.1. *(Belum mendukung Linux, macOS, atau Android di v1.1.)* | Run on Windows 10/11 64-bit PCs. | **Planned** |
 | **Slow Storage Audio Hiccup:** Story mode voice lines may occasionally crackle or hiccup if the extracted game files sit on a slow 5400 RPM mechanical HDD. *(Dialog di Story mode bisa tersendat sesaat bila file game ditaruh di HDD lambat.)* | Place your extracted game folder on an **SSD** for instant streaming. | **Investigating** |
 | **Borderless Fullscreen Only:** Exclusive hardware fullscreen mode is not available; fullscreen uses borderless window mode. *(Mode layar penuh masih borderless, belum exclusive fullscreen.)* | Press `F11` or `Alt + Enter` for seamless borderless fullscreen. | **Planned** |
-| **Vulkan Backend Not Bundled in v1.0.0:** Version 1.0.0 bundles the permissive OpenGL backend only; an optional Vulkan add-on is planned separately for v1.1. *(Backend Vulkan tidak disertakan di v1.0.0; add-on opsional terpisah direncanakan untuk v1.1.)* | Use the default **OpenGL** backend (see [VULKAN-OPTIONAL.md](VULKAN-OPTIONAL.md)). | **Planned** |
+| **Vulkan Backend Not Bundled:** Releases bundle the permissive OpenGL backend only; an optional Vulkan add-on is planned separately for a future release. *(Backend Vulkan tidak disertakan di rilis ini; add-on opsional terpisah direncanakan di rilis mendatang.)* | Use the default **OpenGL** backend (see [VULKAN-OPTIONAL.md](VULKAN-OPTIONAL.md)). | **Planned** |
 | **Mod Texture Reload Timing:** Newly toggled texture packs may need a scene transition or clicking **Reload Mods** in `F1` to refresh all cached textures. *(Paket tekstur baru terkadang baru terlihat penuh setelah pindah layar atau menekan Reload Mods di `F1`.)* | Press `F1` → **Reload Mods** or restart the stage. | **Workaround Available** |
 | **Non-XInput Gamepad Mapping Differences:** Some older DirectInput / HID controllers may use custom button orderings until mapped. *(Beberapa controller non-XInput mungkin butuh penyesuaian tombol awal.)* | Rebind any swapped buttons in the Launcher's **Controls** tab. | **Workaround Available** |
 

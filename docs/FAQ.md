@@ -27,16 +27,24 @@
 **ID:** Versi PlayStation 2 **Sengoku Basara 2: Heroes** (`SLPM-66848`, region Jepang). Versi awal *Sengoku Basara 2* (`SLPM-66447`) maupun versi Wii/PS3 tidak kompatibel.
 
 **Does this work on Linux, macOS, or Android?**
-**EN:** Not yet. Version 1.0 officially supports Windows 10 and Windows 11 (64-bit) only.
-**ID:** Belum. Versi 1.0 saat ini hanya mendukung sistem operasi Windows 10 dan Windows 11 (64-bit).
+**EN:** Not yet. Version 1.1 officially supports Windows 10 and Windows 11 (64-bit) only.
+**ID:** Belum. Versi 1.1 saat ini hanya mendukung sistem operasi Windows 10 dan Windows 11 (64-bit).
+
+**Is the game translated into English and Indonesian?**
+**EN:** Yes! Version 1.1.0 includes a full non-destructive localization covering menus, Basara Shop, equipment, skills, Conquest mode, and Story/Free/Conquest battle dialogues, plus live battle subtitles. You can also download the optional `Basara2_UI_Texture_Packs.zip` from Releases for localized 2D menu graphics.
+**ID:** Ya! Versi 1.1.0 menyertakan terjemahan penuh bahasa Inggris dan Indonesia (menu, Basara Shop, senjata/item/skill, Conquest, dialog pertempuran, dan subtitle suara). Kamu juga dapat mengunduh `Basara2_UI_Texture_Packs.zip` untuk grafis menu 2D terlokalisasi.
+
+**Does this work with RecompLauncher?**
+**EN:** Yes! `v1.1.0` includes `recomplauncher.json` for one-click Easy Setup, ISO detection, graphics/language presets, save tracking, and quick mod/shader-cache actions inside RecompLauncher.
+**ID:** Ya! `v1.1.0` menyertakan `recomplauncher.json` untuk instalasi otomatis satu klik, pengaturan grafis & bahasa, manajemen save, serta akses cepat folder mod lewat RecompLauncher.
 
 **Can I use my existing PS2 memory card saves?**
 **EN:** Yes! Open `Basara2_Launcher.exe`, go to the **Save Data** tab, and use the `.ps2` memory card importer to copy your `SLPM-66848` saves into the port's `mc0/` folder.
 **ID:** Bisa! Buka `Basara2_Launcher.exe` → tab **Save Data** → gunakan fitur impor `.ps2` untuk menyalin data save `SLPM-66848` ke folder `mc0/`.
 
 **What GPU do I need?**
-**EN:** Any GPU supporting OpenGL 4.3+ works, with a GTX 1050 / RX 560 or newer recommended for 1080p–4K upscaling at 60 FPS. Enabling `6x–8x` SSAA plus high SSAO and HDR Bloom works best on mid-to-high GPUs (e.g., RTX 3060 or better). *(Optional Vulkan add-on support is planned for v1.1; see [VULKAN-OPTIONAL.md](VULKAN-OPTIONAL.md).)*
-**ID:** GPU dengan dukungan OpenGL 4.3+, disarankan GTX 1050 / RX 560 ke atas untuk 60 FPS mulus. Untuk `6x–8x` SSAA dengan SSAO dan HDR Bloom penuh, disarankan GPU kelas menengah ke atas seperti RTX 3060+. *(Dukungan add-on Vulkan opsional direncanakan di v1.1.)*
+**EN:** Any GPU supporting OpenGL 4.3+ works, with a GTX 1050 / RX 560 or newer recommended for 1080p–4K upscaling at 60 FPS. Enabling `6x–8x` SSAA plus high SSAO and HDR Bloom works best on mid-to-high GPUs (e.g., RTX 3060 or better). *(Optional external Vulkan add-on support is planned for a future release; see [VULKAN-OPTIONAL.md](VULKAN-OPTIONAL.md).)*
+**ID:** GPU dengan dukungan OpenGL 4.3+, disarankan GTX 1050 / RX 560 ke atas untuk 60 FPS mulus. Untuk `6x–8x` SSAA dengan SSAO dan HDR Bloom penuh, disarankan GPU kelas menengah ke atas seperti RTX 3060+. *(Dukungan add-on Vulkan opsional direncanakan di rilis mendatang.)*
 
 ---
 

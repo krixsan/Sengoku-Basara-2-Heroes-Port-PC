@@ -1,8 +1,8 @@
 # ⚙️ Settings Reference / Referensi Pengaturan
 
-All settings below can be changed through **`Basara2_Launcher.exe`**, inside the live **`F1`** in-game menu, or in `basara2.ini`.
+All settings below can be changed through **`Basara2_Launcher.exe`**, **RecompLauncher**, inside the live **`F1`** in-game menu, or in `basara2.ini`.
 
-*(Seluruh pengaturan di bawah dapat diubah lewat **`Basara2_Launcher.exe`**, menu **`F1`** langsung di dalam game, maupun file `basara2.ini`.)*
+*(Seluruh pengaturan di bawah dapat diubah lewat **`Basara2_Launcher.exe`**, **RecompLauncher**, menu **`F1`** langsung di dalam game, maupun file `basara2.ini`.)*
 
 ---
 
@@ -10,7 +10,7 @@ All settings below can be changed through **`Basara2_Launcher.exe`**, inside the
 
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|
-| **GPU Backend** | `OpenGL` *(Vulkan via v1.1 add-on)* | Default OpenGL 4.3+ rendering API with full Post-FX; see [VULKAN-OPTIONAL.md](VULKAN-OPTIONAL.md) | `OpenGL` |
+| **GPU Backend** | `OpenGL` *(Vulkan via optional add-on later)* | Default OpenGL 4.3+ rendering API with full Post-FX; see [VULKAN-OPTIONAL.md](VULKAN-OPTIONAL.md) | `OpenGL` |
 | **Upscale (Internal Resolution)** | `1x` – `8x` | Internal 3D render scale (`4x` crisp 1440p+; `6x–8x` SSAA for high-end GPUs) | `2x` |
 | **Aspect Ratio** | `4:3`, `16:9`, `21:9`, `Fill` | Screen aspect mode (`16:9` & `21:9` widen 3D view) | `16:9` |
 | **True 3D Widescreen (Hor+)** | `On` / `Off` | Expands horizontal 3D field of view without stretching characters | `On` |
@@ -62,11 +62,15 @@ All settings below can be changed through **`Basara2_Launcher.exe`**, inside the
 
 ---
 
-## 💬 Subtitles / Terjemahan Dialog
+## 🌐 Language & Localization / Bahasa & Terjemahan
 
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|
-| **Subtitle Language** | `Off`, `ID` (Indonesian), `EN` (English) | Shows live stage intro and dialogue subtitles from `translations/` | `Off` |
+| **In-Game Text Language** | `Original JP`, `English`, `Bahasa Indonesia` | Translates in-game menus, Basara Shop, equipment, Conquest, and battle dialogues | `Bahasa Indonesia` / `English` *(RecompLauncher)* |
+| **UI / F1 Menu Language** | `English`, `Bahasa Indonesia` | Language for Launcher and `F1` overlay controls | `Bahasa Indonesia` / `English` *(RecompLauncher)* |
+| **Subtitle Language** | `Off`, `EN` (English), `ID` (Indonesian) | Shows live stage intro and battle voice subtitles from `translations/` | `Off` / `EN` *(RecompLauncher)* |
+| **Mods Enabled** | `On` / `Off` | Loads active texture/data packs from the `mods/` folder | `On` |
+| **Load Replacement Textures** | `On` / `Off` | Activates localized 2D UI packs (`english_ui`, `indonesia_ui`) and custom PNG replacements | `Off` / `On` *(RecompLauncher)* |
 
 ---
 
@@ -75,6 +79,5 @@ All settings below can be changed through **`Basara2_Launcher.exe`**, inside the
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|
 | **Pause While Menu Open** | `On` / `Off` | Pauses gameplay simulation and audio when `F1` menu is open | `On` |
-| **Mods Enabled** | `On` / `Off` | Loads active texture/data packs from the `mods/` folder | `On` |
 | **Discord Rich Presence** | `On` / `Off` | Displays active character and stage in Discord status | `Off` |
 | **Half-Pixel Bloom Offset** | `On` / `Off` | Aligns upscaled post-effects to keep bright bloom centered cleanly | `On` |

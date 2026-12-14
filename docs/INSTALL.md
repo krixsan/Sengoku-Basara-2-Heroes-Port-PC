@@ -1,8 +1,8 @@
 # 📥 Installation Guide / Panduan Instalasi
 
-Welcome! Follow these 6 steps to set up **Sengoku Basara 2: Heroes — Native PC Port** cleanly on Windows.
+Welcome! Choose either **RecompLauncher** (quick automated setup) or the **Standalone Portable ZIP** (`Basara2_Launcher.exe`) to run **Sengoku Basara 2: Heroes — Native PC Port v1.1.0** cleanly on Windows.
 
-*(Selamat datang! Ikuti 6 langkah berikut untuk menyiapkan **Sengoku Basara 2: Heroes — Native PC Port** dengan rapi di Windows.)*
+*(Selamat datang! Kamu bisa menggunakan **RecompLauncher** untuk instalasi otomatis cepat atau memakai **ZIP Portabel Mandiri** dengan **`Basara2_Launcher.exe`** di Windows.)*
 
 ---
 
@@ -19,18 +19,25 @@ Welcome! Follow these 6 steps to set up **Sengoku Basara 2: Heroes — Native PC
 
 ---
 
-## 📦 Step 1 — Download / Unduh
+## 📦 Step 1 — Choose Setup Method / Pilih Metode Instalasi
 
+### Option A: Quick Install via RecompLauncher (Recommended)
+1. Install and open **[RecompLauncher](https://recomplauncher.com)**.
+2. Search for **Sengoku Basara 2: Heroes** (or load this repository / `v1.1.0` release).
+3. When prompted, select your own legal `SLPM-66848` PS2 `.iso` or extracted game folder — RecompLauncher handles extraction, default settings (including English text), and updates automatically.
+4. *(Optional)* Download **`Basara2_UI_Texture_Packs.zip`** from [Releases](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC/releases), click **Open Mods Folder** inside RecompLauncher, and extract `english_ui/` & `indonesia_ui/` into `mods/`.
+
+### Option B: Standalone Portable ZIP (`Basara2_Launcher.exe`)
 1. Open the **[Releases](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC/releases)** page on GitHub.
-2. Download **`Basara2_Heroes_NativePC_Portable.zip`** (~50 MB) and wait for the download to finish.
+2. Download **`Basara2_Heroes_NativePC_Portable.zip`** (~45–55 MB) and, optionally, **`Basara2_UI_Texture_Packs.zip`** for localized 2D menu graphics.
 
-*(Buka tab **Releases** di GitHub, klik **`Basara2_Heroes_NativePC_Portable.zip`** (~50 MB), dan tunggu hingga selesai diunduh.)*
+*(Opsi A: gunakan **RecompLauncher** untuk instalasi satu klik dan pilih ISO/folder game legalmu. Opsi B: unduh **`Basara2_Heroes_NativePC_Portable.zip`** serta opsional **`Basara2_UI_Texture_Packs.zip`** dari tab Releases.)*
 
 ---
 
-## 📂 Step 2 — Extract the Portable ZIP / Extract ZIP Portabel
+## 📂 Step 2 — Extract the Portable ZIP / Ekstrak ZIP Portabel *(Option B)*
 
-Extract the ZIP into a **clean, simple folder path** without special characters, avoiding `Program Files`.
+Extract **`Basara2_Heroes_NativePC_Portable.zip`** into a **clean, simple folder path** without special characters, avoiding `Program Files`. If you downloaded **`Basara2_UI_Texture_Packs.zip`**, extract it into the same root folder so `mods/english_ui/` and `mods/indonesia_ui/` sit under `mods/`.
 
 - ✅ **Good path / Path bagus:** `C:\Games\Basara2PC\`
 - ❌ **Avoid / Hindari:** `C:\Program Files\Basara 2 PC\` (protected write permissions may block saving configs or memory cards)
@@ -79,11 +86,12 @@ Save your extracted game files into a **separate folder**, for example `C:\Games
    - Make sure the ISO extraction completed without errors and all `.AFS` files sit alongside `SLPM_668.48`.
    - Confirm the region matches **Sengoku Basara 2: Heroes (Japan, `SLPM-66848`)** — the original *Sengoku Basara 2* (`SLPM-66447`) is a different title.
 4. *(Optional)* Adjust your preferred settings in the launcher:
+   - **In-Game Text Language:** `English`, `Bahasa Indonesia`, or `Original JP`
    - **Upscale:** `1x` to `8x` (`2x` or `4x` recommended to start)
    - **Aspect Ratio:** `16:9` (True Hor+ Widescreen), `21:9`, `4:3`, or `Fill`
    - **VSync:** `On` for smooth 60 FPS
-   - **Subtitles:** `ID`, `EN`, or `Off`
-   - **GPU Backend:** `OpenGL` (default in v1.0.0 with full Post-FX support; optional Vulkan add-on planned for v1.1 — see [VULKAN-OPTIONAL.md](VULKAN-OPTIONAL.md))
+   - **Subtitles:** `EN`, `ID`, or `Off`
+   - **GPU Backend:** `OpenGL` (default in v1.1.0 with full Post-FX support; optional external Vulkan add-on planned for a future release — see [VULKAN-OPTIONAL.md](VULKAN-OPTIONAL.md))
 5. Click **PLAY** *(or **MAIN SEKARANG**)*.
 
 *(Buka folder port, double-click **`Basara2_Launcher.exe`**, pilih file `SLPM_668.48` di folder game terpisah (atau ekstrak dari ISO legalmu via launcher), atur opsi grafis/subtitle bila diinginkan, lalu klik **PLAY**.)*
@@ -118,7 +126,7 @@ The game boots directly to the Capcom / title screen and is immediately playable
 
 | Symptom / Gejala | Solution / Solusi |
 |---|---|
-| **Game won't start / Black screen** *(Game tidak jalan / layar hitam)* | Update your GPU drivers to the latest version and confirm OpenGL 4.3+ support; keep **GPU Backend** set to **OpenGL** (`v1.0.0` default). |
+| **Game won't start / Black screen** *(Game tidak jalan / layar hitam)* | Update your GPU drivers to the latest version and confirm OpenGL 4.3+ support; keep **GPU Backend** set to **OpenGL** (`v1.1.0` default). |
 | **Controller not detected** *(Controller tidak terdeteksi)* | Check XInput / controller connection, unplug and replug the gamepad, then restart the launcher. |
 | **Low FPS** *(FPS rendah)* | Lower **Upscale** to `2x`, set **Draw Distance** to `Normal`, and disable **SSAO** / **HDR Bloom** in the `F1` menu. |
 | **Audio crackle or stutter** *(Audio kresek-kresek / putus-putus)* | Check [Known Issues](KNOWN_ISSUES.md); place your extracted game files on an **SSD** rather than a slow mechanical HDD. |
@@ -132,6 +140,6 @@ The game boots directly to the Capcom / title screen and is immediately playable
 ## ➡️ Next Steps / Langkah Selanjutnya
 
 - Read [Controls & Remapping](CONTROLS.md) to customize keyboard, mouse look, or gamepad bindings.
-- Read [Settings Reference](docs/SETTINGS.md) *(or [SETTINGS.md](SETTINGS.md))* for all 30 user-facing visual, audio, and gameplay settings.
+- Read [Settings Reference](SETTINGS.md) for all user-facing visual, localization, audio, and gameplay settings.
 - Read [Mod Installation Guide](MODS.md) to install texture packs or create your own mods.
 - Read [Known Issues](KNOWN_ISSUES.md) before reporting bugs on [GitHub Issues](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC/issues).

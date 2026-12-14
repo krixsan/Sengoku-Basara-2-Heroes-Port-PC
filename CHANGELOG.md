@@ -7,6 +7,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.1.0] - 2026-12-15
+
+### ✨ Added / Fitur Baru
+
+- **Full English & Indonesian In-Game Translation:** Complete non-destructive translation across menus, Basara Shop, weapons, armor, items, skills, character profiles, Conquest mode, battle objectives, and Story / Free / Conquest battle dialogues.
+  *(Terjemahan lengkap bahasa Inggris & Indonesia untuk seluruh menu, Basara Shop, senjata, armor, item, skill, profil karakter, mode Conquest, objektif pertempuran, serta seluruh dialog Story, Free, dan Conquest.)*
+- **Sharp Proportional SDF Font Rendering:** Crisp proportional **Barlow** fonts with automatic text-box wrapping, vertical centering, and steady interlaced alignment so dialogue banners and Camp/Shop info boxes stay legible without overflow.
+  *(Rendering font proporsional **Barlow** berbasis SDF yang tajam dengan penyesuaian ukuran & pemusatan otomatis di dalam kotak dialog maupun menu tanpa meluber atau bergetar.)*
+- **Optional Localized 2D UI Texture Packs (`Basara2_UI_Texture_Packs.zip`):** Clean-vector procedural English (`english_ui`) and Indonesian (`indonesia_ui`) 2D HUD and menu packs that match your selected in-game language automatically.
+  *(Paket tekstur grafis menu 2D berbahasa Inggris (`english_ui`) dan Indonesia (`indonesia_ui`) opsional yang otomatis mengikuti pilihan bahasa game.)*
+- **Official RecompLauncher Integration (`recomplauncher.json`):** One-click Easy Setup, ISO check, graphical settings menu, save backup paths, and **Open Mods Folder** / **Clear GL Shader Cache** quick actions.
+  *(Integrasi resmi **RecompLauncher** untuk instalasi mudah, pengaturan grafis & bahasa, pelacakan save, serta aksi cepat folder mod dan cache shader.)*
+- **In-Game Text & Menu Language Switcher:** Switch anytime between `English`, `Bahasa Indonesia`, and `Original Japanese` inside `Basara2_Launcher.exe`, RecompLauncher settings, or the live `F1` menu.
+  *(Pemilih bahasa teks in-game (`English`, `Bahasa Indonesia`, atau `Original Japanese`) melalui Launcher, RecompLauncher, maupun menu `F1`.)*
+
+### 🔧 Fixed & Improved / Perbaikan & Peningkatan
+
+- **High-SSAA Performance & HUD Stability:** Improved GPU shader path at `6x–8x` SSAA and fixed HUD layout distortion during intense Basara Arts effects.
+  *(Peningkatan performa pada mode `6x–8x` SSAA serta perbaikan posisi/tampilan HUD saat efek Basara Arts aktif.)*
+- **UI & Dialogue Box Fitting:** Improved text fitting for Victory/Defeat goal boxes, Battle Info panels, weapon names, Conquest HUD labels, and HUD meters.
+  *(Penyempurnaan batas ukuran kotak teks misi, Battle Info, nama senjata, label Conquest, dan meteran HUD.)*
+- **Font Licensing Notice:** Added **Barlow** SIL Open Font License 1.1 (`OFL-1.1.txt`) attribution in `THIRD-PARTY-LICENSES.txt` and `licenses/`.
+  *(Menambahkan atribusi lisensi SIL OFL 1.1 font **Barlow** di dalam paket rilis.)*
+
+---
+
 ## [1.0.0] - 2026-12-10
 
 ### ✨ Added / Fitur Baru

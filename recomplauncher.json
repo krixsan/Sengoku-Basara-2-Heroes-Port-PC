@@ -1,0 +1,690 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "krixsan/Sengoku-Basara-2-Heroes-Port-PC",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Sengoku Basara 2: Heroes PS2 disc (.iso) or extracted folder",
+      "help": "Select your Japanese/Korean PS2 DVD-5 .iso (SLPM-66848) or an extracted folder containing SLPM_668.48. Original Sengoku Basara 2 (SLPM-66447) and .chd images are not supported.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": ["iso"]
+        },
+        {
+          "type": "folder"
+        }
+      ],
+      "check": {
+        "iso9660": "SLPM_668.48",
+        "ids": ["SLPM-66848", "SLKA-25412", "SLPM-74264", "SLPM-74275"]
+      },
+      "dumps": [
+        {
+          "name": "Japan / Korea (SLPM-66848)",
+          "crc32": "23716fda",
+          "size": 4677795840
+        }
+      ],
+      "into": "game",
+      "contains": ["SLPM_668.48"],
+      "extract": "iso9660"
+    }
+  ],
+  "start": {
+    "program": ["bin/ps2EntryRunner.exe"],
+    "args": ["--game={input:game}"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        { "path": "{data}/basara2.ini" }
+      ],
+      "new": {
+        "Settings/aspect": "16:9",
+        "Settings/true_widescreen_3d": "1",
+        "Settings/keep_hud_43": "1",
+        "Settings/half_pixel_bloom": "1",
+        "Settings/cas_sharpen": "0.25",
+        "Settings/anisotropy": "8",
+        "Settings/fxaa": "0",
+        "Settings/shade_boost": "0",
+        "Settings/brightness": "50",
+        "Settings/contrast": "50",
+        "Settings/saturation": "50",
+        "Settings/gamma": "50",
+        "Settings/pause_on_menu": "1",
+        "Settings/upscale": "2",
+        "Settings/vsync": "1",
+        "Settings/fullscreen": "0",
+        "Settings/master_volume": "1",
+        "Settings/bgm_volume": "1",
+        "Settings/sfx_volume": "1",
+        "Settings/rumble": "1",
+        "Settings/p2_first_gamepad": "0",
+        "Settings/stick_deadzone": "0.08",
+        "Settings/stick_scale": "1",
+        "Settings/auto_bug_capture": "0",
+        "Settings/pine_enabled": "0",
+        "Settings/pine_slot": "28011",
+        "Settings/dump_textures": "0",
+        "Settings/load_replacement_textures": "1",
+        "Settings/pcsx2_gs": "0",
+        "Settings/mouse_camera": "0",
+        "Settings/mouse_sensitivity": "1",
+        "Settings/mouse_invert_y": "0",
+        "Settings/mods_enabled": "1",
+        "Settings/subtitle_lang": "en",
+        "Settings/log_audio_clips": "0",
+        "Settings/post_preset": "0",
+        "Settings/discord_rpc": "0",
+        "Settings/present_filter": "1",
+        "Settings/sprite_upscale": "0",
+        "Settings/mipmaps_3d": "1",
+        "Settings/ssao": "0",
+        "Settings/hdr_bloom": "0",
+        "Settings/tonemap": "0",
+        "Settings/draw_distance": "0",
+        "Settings/disable_motion_blur": "0",
+        "Settings/ui_language": "en",
+        "Settings/text_language": "en",
+        "Settings/log_untranslated_strings": "0"
+      }
+    }
+  ],
+  "settings": [
+    {
+      "group": "Display",
+      "id": "fullscreen",
+      "label": "Fullscreen",
+      "help": "Start in borderless fullscreen (always enabled in Big Picture mode; toggle live with F11 or Alt+Enter).",
+      "defaults": { "Settings/fullscreen": "0" },
+      "choices": [
+        { "label": "Windowed", "set": { "Settings/fullscreen": "0" } },
+        { "label": "Borderless Fullscreen", "set": { "Settings/fullscreen": "1" } }
+      ]
+    },
+    {
+      "group": "Display",
+      "id": "vsync",
+      "label": "VSync",
+      "help": "Synchronize frame presentation with your display refresh rate.",
+      "defaults": { "Settings/vsync": "1" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/vsync": "0" } },
+        { "label": "On", "set": { "Settings/vsync": "1" } }
+      ]
+    },
+    {
+      "group": "Display",
+      "id": "aspect",
+      "label": "Aspect Ratio",
+      "help": "Screen aspect mode (cycle live with F2).",
+      "defaults": { "Settings/aspect": "4:3" },
+      "choices": [
+        { "label": "4:3 (Original)", "set": { "Settings/aspect": "4:3" } },
+        { "label": "16:9 (Widescreen)", "set": { "Settings/aspect": "16:9" } },
+        { "label": "21:9 (Ultrawide)", "set": { "Settings/aspect": "21:9" } },
+        { "label": "Fill Window (Stretch)", "set": { "Settings/aspect": "fill" } }
+      ]
+    },
+    {
+      "group": "Display",
+      "id": "true_widescreen_3d",
+      "label": "True 3D Widescreen (Hor+)",
+      "help": "Widens the 3D field of view horizontally when playing in 16:9 or 21:9.",
+      "defaults": { "Settings/true_widescreen_3d": "1" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/true_widescreen_3d": "0" } },
+        { "label": "On", "set": { "Settings/true_widescreen_3d": "1" } }
+      ]
+    },
+    {
+      "group": "Display",
+      "id": "keep_hud_43",
+      "label": "Keep 2D HUD 4:3",
+      "help": "Centers 2D portraits, text, and minimap inside a 4:3 safe area.",
+      "defaults": { "Settings/keep_hud_43": "1" },
+      "when": { "Settings/true_widescreen_3d": "1" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/keep_hud_43": "0" } },
+        { "label": "On", "set": { "Settings/keep_hud_43": "1" } }
+      ]
+    },
+    {
+      "group": "Graphics",
+      "id": "upscale",
+      "label": "Internal Resolution Scale",
+      "help": "Internal 3D render scale multiplier (6x-8x enables supersampling for high-end GPUs).",
+      "defaults": { "Settings/upscale": "2" },
+      "choices": [
+        { "label": "1x (Native PS2)", "set": { "Settings/upscale": "1" } },
+        { "label": "2x (HD)", "set": { "Settings/upscale": "2" } },
+        { "label": "3x (FHD+)", "set": { "Settings/upscale": "3" } },
+        { "label": "4x (4K UHD)", "set": { "Settings/upscale": "4" } },
+        { "label": "5x (SSAA)", "set": { "Settings/upscale": "5" } },
+        { "label": "6x (SSAA)", "set": { "Settings/upscale": "6" } },
+        { "label": "8x (Extreme SSAA)", "set": { "Settings/upscale": "8" } }
+      ]
+    },
+    {
+      "group": "Graphics",
+      "id": "present_filter",
+      "label": "Presentation Scaling Filter",
+      "defaults": { "Settings/present_filter": "1" },
+      "choices": [
+        { "label": "Bilinear", "set": { "Settings/present_filter": "0" } },
+        { "label": "Lanczos", "set": { "Settings/present_filter": "1" } },
+        { "label": "FSR1", "set": { "Settings/present_filter": "2" } }
+      ]
+    },
+    {
+      "group": "Graphics",
+      "id": "sprite_upscale",
+      "label": "2D Sprite Upscale",
+      "help": "Edge-directed upscaling for 2D HUD portraits and icons.",
+      "defaults": { "Settings/sprite_upscale": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/sprite_upscale": "0" } },
+        { "label": "Super-xBR", "set": { "Settings/sprite_upscale": "1" } }
+      ]
+    },
+    {
+      "group": "Graphics",
+      "id": "mipmaps_3d",
+      "label": "3D Mipmaps & Trilinear Filtering",
+      "help": "Reduces texture shimmer on distant ground and stage geometry.",
+      "defaults": { "Settings/mipmaps_3d": "1" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/mipmaps_3d": "0" } },
+        { "label": "On", "set": { "Settings/mipmaps_3d": "1" } }
+      ]
+    },
+    {
+      "group": "Graphics",
+      "id": "anisotropy",
+      "label": "Anisotropic Filtering",
+      "defaults": { "Settings/anisotropy": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/anisotropy": "0" } },
+        { "label": "2x", "set": { "Settings/anisotropy": "2" } },
+        { "label": "4x", "set": { "Settings/anisotropy": "4" } },
+        { "label": "8x", "set": { "Settings/anisotropy": "8" } },
+        { "label": "16x", "set": { "Settings/anisotropy": "16" } }
+      ]
+    },
+    {
+      "group": "Graphics",
+      "id": "draw_distance",
+      "label": "Draw Distance",
+      "help": "Extends visibility range for enemy squads and stage props.",
+      "defaults": { "Settings/draw_distance": "0" },
+      "choices": [
+        { "label": "Normal (1.0x)", "set": { "Settings/draw_distance": "0" } },
+        { "label": "Extended (1.25x)", "set": { "Settings/draw_distance": "1" } },
+        { "label": "Far (1.5x)", "set": { "Settings/draw_distance": "2" } }
+      ]
+    },
+    {
+      "group": "Graphics",
+      "id": "disable_motion_blur",
+      "label": "Disable PS2 Motion Blur",
+      "help": "Removes PS2 frame ghosting and radial blur.",
+      "defaults": { "Settings/disable_motion_blur": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/disable_motion_blur": "0" } },
+        { "label": "On", "set": { "Settings/disable_motion_blur": "1" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "ssao",
+      "label": "Ambient Occlusion (SSAO)",
+      "help": "Depth-buffer contact shadows applied to 3D scenes before the HUD.",
+      "defaults": { "Settings/ssao": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/ssao": "0" } },
+        { "label": "Low", "set": { "Settings/ssao": "1" } },
+        { "label": "High", "set": { "Settings/ssao": "2" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "hdr_bloom",
+      "label": "HDR Bloom (Dual-Kawase)",
+      "defaults": { "Settings/hdr_bloom": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/hdr_bloom": "0" } },
+        { "label": "On", "set": { "Settings/hdr_bloom": "1" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "tonemap",
+      "label": "Tone Mapping",
+      "defaults": { "Settings/tonemap": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/tonemap": "0" } },
+        { "label": "ACES", "set": { "Settings/tonemap": "1" } },
+        { "label": "Filmic", "set": { "Settings/tonemap": "2" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "post_preset",
+      "label": "Screen Filter",
+      "defaults": { "Settings/post_preset": "0" },
+      "choices": [
+        { "label": "Default", "set": { "Settings/post_preset": "0" } },
+        { "label": "Contrast", "set": { "Settings/post_preset": "1" } },
+        { "label": "CRT", "set": { "Settings/post_preset": "2" } },
+        { "label": "Classic", "set": { "Settings/post_preset": "3" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "fxaa",
+      "label": "FXAA Anti-Aliasing",
+      "defaults": { "Settings/fxaa": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/fxaa": "0" } },
+        { "label": "On", "set": { "Settings/fxaa": "1" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "cas_sharpen",
+      "label": "CAS Sharpening",
+      "defaults": { "Settings/cas_sharpen": "0" },
+      "slider": {
+        "key": "Settings/cas_sharpen",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.05,
+        "format": "%.2f"
+      }
+    },
+    {
+      "group": "Post-FX",
+      "id": "shade_boost",
+      "label": "ShadeBoost Color Grading",
+      "defaults": { "Settings/shade_boost": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/shade_boost": "0" } },
+        { "label": "On", "set": { "Settings/shade_boost": "1" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "brightness",
+      "label": "Brightness",
+      "defaults": { "Settings/brightness": "50" },
+      "when": { "Settings/shade_boost": "1" },
+      "slider": {
+        "key": "Settings/brightness",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%d"
+      }
+    },
+    {
+      "group": "Post-FX",
+      "id": "contrast",
+      "label": "Contrast",
+      "defaults": { "Settings/contrast": "50" },
+      "when": { "Settings/shade_boost": "1" },
+      "slider": {
+        "key": "Settings/contrast",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%d"
+      }
+    },
+    {
+      "group": "Post-FX",
+      "id": "saturation",
+      "label": "Saturation",
+      "defaults": { "Settings/saturation": "50" },
+      "when": { "Settings/shade_boost": "1" },
+      "slider": {
+        "key": "Settings/saturation",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%d"
+      }
+    },
+    {
+      "group": "Post-FX",
+      "id": "gamma",
+      "label": "Gamma",
+      "defaults": { "Settings/gamma": "50" },
+      "when": { "Settings/shade_boost": "1" },
+      "slider": {
+        "key": "Settings/gamma",
+        "min": 10,
+        "max": 100,
+        "step": 1,
+        "format": "%d"
+      }
+    },
+    {
+      "group": "Audio",
+      "id": "master_volume",
+      "label": "Master Volume",
+      "defaults": { "Settings/master_volume": "1" },
+      "slider": {
+        "key": "Settings/master_volume",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.05,
+        "format": "%.2f"
+      }
+    },
+    {
+      "group": "Audio",
+      "id": "bgm_volume",
+      "label": "BGM Volume",
+      "defaults": { "Settings/bgm_volume": "1" },
+      "slider": {
+        "key": "Settings/bgm_volume",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.05,
+        "format": "%.2f"
+      }
+    },
+    {
+      "group": "Audio",
+      "id": "sfx_volume",
+      "label": "SFX & Voice Volume",
+      "defaults": { "Settings/sfx_volume": "1" },
+      "slider": {
+        "key": "Settings/sfx_volume",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.05,
+        "format": "%.2f"
+      }
+    },
+    {
+      "group": "Controls",
+      "id": "rumble",
+      "label": "Controller Rumble (XInput)",
+      "defaults": { "Settings/rumble": "1" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/rumble": "0" } },
+        { "label": "On", "set": { "Settings/rumble": "1" } }
+      ]
+    },
+    {
+      "group": "Controls",
+      "id": "p2_first_gamepad",
+      "label": "2P Uses First Gamepad (P1 Keyboard)",
+      "help": "Assign Gamepad #1 to Player 2 while Player 1 plays on Keyboard & Mouse.",
+      "defaults": { "Settings/p2_first_gamepad": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/p2_first_gamepad": "0" } },
+        { "label": "On", "set": { "Settings/p2_first_gamepad": "1" } }
+      ]
+    },
+    {
+      "group": "Controls",
+      "id": "stick_deadzone",
+      "label": "Analog Stick Deadzone",
+      "defaults": { "Settings/stick_deadzone": "0.08" },
+      "slider": {
+        "key": "Settings/stick_deadzone",
+        "min": 0.0,
+        "max": 0.4,
+        "step": 0.02,
+        "format": "%.2f"
+      }
+    },
+    {
+      "group": "Controls",
+      "id": "stick_scale",
+      "label": "Analog Stick Sensitivity",
+      "defaults": { "Settings/stick_scale": "1" },
+      "slider": {
+        "key": "Settings/stick_scale",
+        "min": 0.5,
+        "max": 2.0,
+        "step": 0.05,
+        "format": "%.2f"
+      }
+    },
+    {
+      "group": "Controls",
+      "id": "mouse_camera",
+      "label": "Mouse Camera Look",
+      "defaults": { "Settings/mouse_camera": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/mouse_camera": "0" } },
+        { "label": "On", "set": { "Settings/mouse_camera": "1" } }
+      ]
+    },
+    {
+      "group": "Controls",
+      "id": "mouse_sensitivity",
+      "label": "Mouse Sensitivity",
+      "defaults": { "Settings/mouse_sensitivity": "1" },
+      "when": { "Settings/mouse_camera": "1" },
+      "slider": {
+        "key": "Settings/mouse_sensitivity",
+        "min": 0.1,
+        "max": 3.0,
+        "step": 0.1,
+        "format": "%.2f"
+      }
+    },
+    {
+      "group": "Controls",
+      "id": "mouse_invert_y",
+      "label": "Invert Mouse Y",
+      "defaults": { "Settings/mouse_invert_y": "0" },
+      "when": { "Settings/mouse_camera": "1" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/mouse_invert_y": "0" } },
+        { "label": "On", "set": { "Settings/mouse_invert_y": "1" } }
+      ]
+    },
+    {
+      "group": "Language & Mods",
+      "id": "text_language",
+      "label": "In-Game Text Language",
+      "help": "Non-destructive translation overlay for menus, skills, weapons, and story.",
+      "defaults": { "Settings/text_language": "id" },
+      "choices": [
+        { "label": "Original (Japanese)", "set": { "Settings/text_language": "jp" } },
+        { "label": "English", "set": { "Settings/text_language": "en" } },
+        { "label": "Bahasa Indonesia", "set": { "Settings/text_language": "id" } }
+      ]
+    },
+    {
+      "group": "Language & Mods",
+      "id": "subtitle_lang",
+      "label": "Battle & Cutscene Subtitles",
+      "defaults": { "Settings/subtitle_lang": "id" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/subtitle_lang": "off" } },
+        { "label": "English", "set": { "Settings/subtitle_lang": "en" } },
+        { "label": "Bahasa Indonesia", "set": { "Settings/subtitle_lang": "id" } }
+      ]
+    },
+    {
+      "group": "Language & Mods",
+      "id": "ui_language",
+      "label": "In-Game Menu Language (F1)",
+      "defaults": { "Settings/ui_language": "id" },
+      "choices": [
+        { "label": "English", "set": { "Settings/ui_language": "en" } },
+        { "label": "Bahasa Indonesia", "set": { "Settings/ui_language": "id" } }
+      ]
+    },
+    {
+      "group": "Language & Mods",
+      "id": "mods_enabled",
+      "label": "Enable Mods Folder",
+      "defaults": { "Settings/mods_enabled": "1" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/mods_enabled": "0" } },
+        { "label": "On", "set": { "Settings/mods_enabled": "1" } }
+      ]
+    },
+    {
+      "group": "Language & Mods",
+      "id": "load_replacement_textures",
+      "label": "Load Replacement Textures",
+      "defaults": { "Settings/load_replacement_textures": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/load_replacement_textures": "0" } },
+        { "label": "On", "set": { "Settings/load_replacement_textures": "1" } }
+      ]
+    },
+    {
+      "group": "Advanced",
+      "id": "pause_on_menu",
+      "label": "Pause Game & Audio when F1 Menu Open",
+      "defaults": { "Settings/pause_on_menu": "1" },
+      "advanced": true,
+      "choices": [
+        { "label": "Off", "set": { "Settings/pause_on_menu": "0" } },
+        { "label": "On", "set": { "Settings/pause_on_menu": "1" } }
+      ]
+    },
+    {
+      "group": "Advanced",
+      "id": "discord_rpc",
+      "label": "Discord Rich Presence",
+      "defaults": { "Settings/discord_rpc": "0" },
+      "advanced": true,
+      "choices": [
+        { "label": "Off", "set": { "Settings/discord_rpc": "0" } },
+        { "label": "On", "set": { "Settings/discord_rpc": "1" } }
+      ]
+    },
+    {
+      "group": "Advanced",
+      "id": "half_pixel_bloom",
+      "label": "Half-Pixel Bloom Offset",
+      "defaults": { "Settings/half_pixel_bloom": "1" },
+      "advanced": true,
+      "choices": [
+        { "label": "Off", "set": { "Settings/half_pixel_bloom": "0" } },
+        { "label": "On", "set": { "Settings/half_pixel_bloom": "1" } }
+      ]
+    },
+    {
+      "group": "Advanced",
+      "id": "dump_textures",
+      "label": "Dump Game Textures (PNG)",
+      "defaults": { "Settings/dump_textures": "0" },
+      "advanced": true,
+      "choices": [
+        { "label": "Off", "set": { "Settings/dump_textures": "0" } },
+        { "label": "On", "set": { "Settings/dump_textures": "1" } }
+      ]
+    },
+    {
+      "group": "Advanced",
+      "id": "log_untranslated_strings",
+      "label": "Log Untranslated Text IDs",
+      "defaults": { "Settings/log_untranslated_strings": "0" },
+      "advanced": true,
+      "choices": [
+        { "label": "Off", "set": { "Settings/log_untranslated_strings": "0" } },
+        { "label": "On", "set": { "Settings/log_untranslated_strings": "1" } }
+      ]
+    },
+    {
+      "group": "Advanced",
+      "id": "log_audio_clips",
+      "label": "Log Audio Clip IDs",
+      "defaults": { "Settings/log_audio_clips": "0" },
+      "advanced": true,
+      "choices": [
+        { "label": "Off", "set": { "Settings/log_audio_clips": "0" } },
+        { "label": "On", "set": { "Settings/log_audio_clips": "1" } }
+      ]
+    },
+    {
+      "group": "Advanced",
+      "id": "auto_bug_capture",
+      "label": "Auto Diagnostic Capture",
+      "defaults": { "Settings/auto_bug_capture": "0" },
+      "advanced": true,
+      "choices": [
+        { "label": "Off", "set": { "Settings/auto_bug_capture": "0" } },
+        { "label": "On", "set": { "Settings/auto_bug_capture": "1" } }
+      ]
+    },
+    {
+      "group": "Advanced",
+      "id": "pine_enabled",
+      "label": "PINE IPC Server",
+      "defaults": { "Settings/pine_enabled": "0" },
+      "advanced": true,
+      "choices": [
+        { "label": "Off", "set": { "Settings/pine_enabled": "0" } },
+        { "label": "On", "set": { "Settings/pine_enabled": "1" } }
+      ]
+    }
+  ],
+  "folders": {
+    "mods": [{ "path": "{data}/mods" }],
+    "logs": [{ "path": "{data}/04_LOGS" }],
+    "textures": [{ "path": "{data}/textures" }],
+    "cache": [{ "path": "{data}/cache" }]
+  },
+  "saves": [
+    "{data}/mc0",
+    "{data}/mc1",
+    "{data}/basara2.ini",
+    "{data}/controls.ini"
+  ],
+  "actions": [
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "open": "mods"
+    },
+    {
+      "id": "open_textures",
+      "label": "Open Textures Folder",
+      "open": "textures"
+    },
+    {
+      "id": "open_logs",
+      "label": "Open Logs Folder",
+      "open": "logs"
+    },
+    {
+      "id": "clear_shader_cache",
+      "label": "Clear GL Shader Cache",
+      "clear": "cache/gl_shaders"
+    }
+  ],
+  "looks": {
+    "graphics": "opengl",
+    "lines": 448
+  },
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "opengl": "4.3"
+      }
+    }
+  },
+  "exit_codes": {
+    "0": "ok",
+    "1": "Could not start the game. Make sure your Japanese PS2 copy (SLPM_668.48 + LINKDATA) is selected and OpenGL 4.3+ drivers are installed.",
+    "-1073741819": "The game stopped with an unexpected memory error. Check 04_LOGS/crash.log in your data folder."
+  }
+}
