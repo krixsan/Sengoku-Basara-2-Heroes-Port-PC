@@ -1,9 +1,11 @@
 # 🏆 Credits / Kredit
 
-## 👤 Project Lead / Pemimpin Proyek
+## 👤 Project Lead & Translator / Pemimpin Proyek & Penerjemah
 
-- **krixsan** — Project creator, PC port engineering, launcher UI, documentation, and QA testing.
-  *(Pembuat proyek, pengembangan port PC, antarmuka launcher, dokumentasi, dan pengujian QA.)*
+- **krixsan** — Project creator, PC port engineering, launcher UI, **Full English & Indonesian Localization (`Translated by krixsan`)**, clean-vector UI packs, documentation, and QA testing.
+  *(Pembuat proyek, pengembangan port PC, antarmuka launcher, lokalisasi penuh Bahasa Inggris & Indonesia (`Translated by krixsan`), paket UI vector, dokumentasi, dan pengujian QA.)*
+- **Discord Community (Discussion, Help & Mods / Diskusi & Bantuan):** [https://discord.gg/xfsFZ8ncz](https://discord.gg/xfsFZ8ncz)
+- **Creator Tip Jar (Optional Personal Support / Apresiasi Kreator Pribadi):** [https://trakteer.id/krixsan](https://trakteer.id/krixsan) *(100% free fan project with zero paywalls; voluntary tips never sell game content / Proyek gratis tanpa paywall)*
 - Contact / Kontak: `krixsan4@gmail.com`
 
 ---

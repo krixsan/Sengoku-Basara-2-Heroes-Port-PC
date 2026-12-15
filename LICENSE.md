@@ -1,10 +1,17 @@
 # 📜 License / Lisensi
 
 > **Scope Notice (EN):**
-> This license applies only to the launcher, wrapper code, documentation, and mod infrastructure of this project. Game content, including *Sengoku Basara 2: Heroes*, is © Capcom Co., Ltd. All rights reserved.
+> This MIT license applies to the launcher, wrapper code, documentation, and mod infrastructure of this project. Game content, including *Sengoku Basara 2: Heroes*, is © Capcom Co., Ltd. All rights reserved.
 >
 > **Catatan Cakupan (ID):**
-> Lisensi ini hanya berlaku untuk kode launcher, wrapper, dokumentasi, dan infrastruktur mod dari proyek ini. Seluruh konten game, termasuk *Sengoku Basara 2: Heroes*, merupakan hak cipta © Capcom Co., Ltd. Seluruh hak cipta dilindungi.
+> Lisensi MIT ini berlaku untuk kode launcher, wrapper, dokumentasi, dan infrastruktur mod dari proyek ini. Seluruh konten game, termasuk *Sengoku Basara 2: Heroes*, merupakan hak cipta © Capcom Co., Ltd. Seluruh hak cipta dilindungi.
+
+---
+
+## 🌐 Translation & Localized UI Pack Notice (`Translated by krixsan`)
+
+- **EN:** The original English & Indonesian localization catalogs (`translations/`) and original clean-vector UI packs (`mods/english_ui/`, `mods/indonesia_ui/`) are created by **krixsan** (`Translated by krixsan`) and licensed under **Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (`CC BY-NC-ND 4.0`)**. They are **100% free for personal use** and **strictly not for sale**: you may NOT sell, monetize, bundle in paid repacks, or redistribute them without clear credit to **krixsan**.
+- **ID:** Katalog terjemahan Inggris & Indonesia (`translations/`) serta paket tekstur UI vector resmi (`mods/english_ui/`, `mods/indonesia_ui/`) merupakan karya orisinal **krixsan** (`Translated by krixsan`) di bawah lisensi **Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (`CC BY-NC-ND 4.0`)**. Aset ini **100% gratis untuk penggunaan pribadi** dan **dilarang keras diperjualbelikan**, dibundel ke dalam repack berbayar, atau didistribusikan ulang tanpa mencantumkan kredit **krixsan**.
 
 ---
 

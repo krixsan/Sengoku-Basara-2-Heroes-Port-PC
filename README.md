@@ -62,7 +62,11 @@
 
 ---
 
-## 📬 Contact / Kontak
+## 💬 Community, Credits & Contact / Komunitas & Kontak
 
-- Bug Reports & Support: [GitHub Issues](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC/issues)
-- Legal / Takedown Inquiries: `krixsan4@gmail.com`
+- **Translation & Port Lead:** `Translated by krixsan` — 100% Free Fan Project (*Gratis / Dilarang Dijual / Not for Sale*)
+- **Discord Server (Discussion, Help & Mods / Diskusi & Bantuan):** [https://discord.gg/xfsFZ8ncz](https://discord.gg/xfsFZ8ncz)
+- **Support Creator (Optional Personal Tip Jar / Apresiasi Kreator Pribadi):** [https://trakteer.id/krixsan](https://trakteer.id/krixsan)
+  *(All releases, translations, and UI packs are 100% free with zero paywalls. Voluntary personal tips support `krixsan` as an independent creator and never grant or sell game content. / Seluruh rilis, terjemahan, dan mod 100% gratis tanpa konten berbayar; dukungan bersifat pribadi dan sukarela untuk kreator.)*
+- **Bug Reports:** [GitHub Issues](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC/issues)
+- **Legal / Takedown Inquiries:** `krixsan4@gmail.com`
