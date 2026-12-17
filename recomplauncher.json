@@ -91,7 +91,18 @@
         "Settings/disable_motion_blur": "0",
         "Settings/ui_language": "en",
         "Settings/text_language": "en",
-        "Settings/log_untranslated_strings": "0"
+        "Settings/log_untranslated_strings": "0",
+        "Settings/camera_fov": "100",
+        "Settings/rumble_strength": "100",
+        "Settings/fmv_blur_sidebars": "1",
+        "Settings/fast_forward": "0",
+        "Settings/fast_forward_speed": "2",
+        "Settings/depth_fog": "0",
+        "Settings/rim_light": "0",
+        "Settings/water_contact_fx": "0",
+        "Settings/vfx_bloom_boost": "0",
+        "Settings/fix_z_fighting": "0",
+        "Settings/frame_pacing": "1"
       }
     }
   ],
@@ -153,6 +164,30 @@
         { "label": "Off", "set": { "Settings/keep_hud_43": "0" } },
         { "label": "On", "set": { "Settings/keep_hud_43": "1" } }
       ]
+    },
+    {
+      "group": "Display",
+      "id": "fmv_blur_sidebars",
+      "label": "Blurred 4:3 FMV Sidebars",
+      "help": "Keeps FMV cutscenes 4:3 with soft blurred ambient sidebars instead of stretching.",
+      "defaults": { "Settings/fmv_blur_sidebars": "1" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/fmv_blur_sidebars": "0" } },
+        { "label": "On", "set": { "Settings/fmv_blur_sidebars": "1" } }
+      ]
+    },
+    {
+      "group": "Display",
+      "id": "camera_fov",
+      "label": "Camera Field of View (FOV)",
+      "defaults": { "Settings/camera_fov": "100" },
+      "slider": {
+        "key": "Settings/camera_fov",
+        "min": 85,
+        "max": 135,
+        "step": 5,
+        "format": "%.0f%%"
+      }
     },
     {
       "group": "Graphics",
@@ -237,6 +272,74 @@
       "choices": [
         { "label": "Off", "set": { "Settings/disable_motion_blur": "0" } },
         { "label": "On", "set": { "Settings/disable_motion_blur": "1" } }
+      ]
+    },
+    {
+      "group": "Graphics",
+      "id": "fix_z_fighting",
+      "label": "Fix Distant Z-Fighting",
+      "help": "Preserves sub-step Z precision and reduces distant surface shimmer at high resolutions.",
+      "defaults": { "Settings/fix_z_fighting": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/fix_z_fighting": "0" } },
+        { "label": "On", "set": { "Settings/fix_z_fighting": "1" } }
+      ]
+    },
+    {
+      "group": "Graphics",
+      "id": "frame_pacing",
+      "label": "59.94 Hz Frame Pacing",
+      "help": "Aligns NTSC VBlank cadence to exact 59.94 Hz timing for smooth frame delivery.",
+      "defaults": { "Settings/frame_pacing": "1" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/frame_pacing": "0" } },
+        { "label": "On", "set": { "Settings/frame_pacing": "1" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "depth_fog",
+      "label": "Atmospheric Depth Fog",
+      "help": "Stage-aware linear Z-buffer fog applied before HUD rendering.",
+      "defaults": { "Settings/depth_fog": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/depth_fog": "0" } },
+        { "label": "Auto (Per-Stage)", "set": { "Settings/depth_fog": "1" } },
+        { "label": "Atmospheric", "set": { "Settings/depth_fog": "2" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "rim_light",
+      "label": "3D Rim Light",
+      "help": "Screen-space silhouette rim lighting and specular highlights on 3D geometry.",
+      "defaults": { "Settings/rim_light": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/rim_light": "0" } },
+        { "label": "Subtle", "set": { "Settings/rim_light": "1" } },
+        { "label": "Bold", "set": { "Settings/rim_light": "2" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "water_contact_fx",
+      "label": "Contact Shadow & Wet Sheen",
+      "help": "Tightens grounding contact shadows and adds subtle specular sheen on flat terrain/water.",
+      "defaults": { "Settings/water_contact_fx": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/water_contact_fx": "0" } },
+        { "label": "On", "set": { "Settings/water_contact_fx": "1" } }
+      ]
+    },
+    {
+      "group": "Post-FX",
+      "id": "vfx_bloom_boost",
+      "label": "Elemental VFX Bloom Boost",
+      "help": "Emphasizes chromatic fire, lightning, and Basara Arts glow inside HDR Bloom.",
+      "defaults": { "Settings/vfx_bloom_boost": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/vfx_bloom_boost": "0" } },
+        { "label": "On", "set": { "Settings/vfx_bloom_boost": "1" } }
       ]
     },
     {
@@ -420,6 +523,42 @@
       "choices": [
         { "label": "Off", "set": { "Settings/rumble": "0" } },
         { "label": "On", "set": { "Settings/rumble": "1" } }
+      ]
+    },
+    {
+      "group": "Controls",
+      "id": "rumble_strength",
+      "label": "Vibration Strength",
+      "defaults": { "Settings/rumble_strength": "100" },
+      "when": { "Settings/rumble": "1" },
+      "slider": {
+        "key": "Settings/rumble_strength",
+        "min": 10,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f%%"
+      }
+    },
+    {
+      "group": "Controls",
+      "id": "fast_forward",
+      "label": "Fast-Forward Turbo",
+      "help": "Toggle fast-forward speed (you can also hold Tab in-game anytime).",
+      "defaults": { "Settings/fast_forward": "0" },
+      "choices": [
+        { "label": "Off", "set": { "Settings/fast_forward": "0" } },
+        { "label": "On", "set": { "Settings/fast_forward": "1" } }
+      ]
+    },
+    {
+      "group": "Controls",
+      "id": "fast_forward_speed",
+      "label": "Fast-Forward Speed",
+      "defaults": { "Settings/fast_forward_speed": "2" },
+      "choices": [
+        { "label": "2x", "set": { "Settings/fast_forward_speed": "2" } },
+        { "label": "3x", "set": { "Settings/fast_forward_speed": "3" } },
+        { "label": "4x", "set": { "Settings/fast_forward_speed": "4" } }
       ]
     },
     {

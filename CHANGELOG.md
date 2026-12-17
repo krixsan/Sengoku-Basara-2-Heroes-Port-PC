@@ -7,6 +7,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.2.0] - 2026-12-17
+
+### ✨ Added / Fitur Baru
+
+- **Direct `.ISO` Disc Play:** Launch and play directly from your PS2 `.iso` file via `Basara2_Launcher.exe` or `Play_Basara2.bat` without mandatory 4.6 GB folder extraction first.
+  *(Mendukung main langsung dari file `.iso` PS2 lewat `Basara2_Launcher.exe` maupun `Play_Basara2.bat` tanpa wajib ekstrak folder 4,6 GB terlebih dahulu.)*
+- **Remastered Atmospheric Visuals:** Added toggleable per-stage `Depth Fog`, character `Rim Light`, `Contact & Water Sheen`, and `VFX Bloom Boost` options across the Launcher, RecompLauncher, and the live `F1` menu.
+  *(Menambahkan efek visual remaster yang bisa diatur on/off di Launcher, RecompLauncher, dan menu `F1`: `Depth Fog` adaptif per-stage, `Rim Light` karakter, kilap & bayangan kontak permukaan, serta penguatan pendar efek `VFX Bloom Boost`.)*
+- **Fast-Forward Turbo (`2x–4x` / Hold `Tab`):** Speed up menus, score screens, and repeated transitions with a configurable `2x–4x` toggle or by holding `Tab` in-game.
+  *(Mode percepatan **Fast-Forward** `2x–4x` atau tahan tombol `Tab` in-game untuk melewati layar skor dan transisi berulang dengan cepat.)*
+- **Camera FOV Slider (`85%–135%`) & One-Click Presets:** Customize battle camera field of view and switch instantly between `PS2 Classic`, `HD Remastered`, and `Max Performance` presets in `F1`.
+  *(Pengaturan sudut pandang kamera (**Camera FOV** `85%–135%`) dan pilihan preset sekali klik `PS2 Classic`, `HD Remastered`, serta `Max Performance` di menu `F1`.)*
+- **Blurred `4:3` Cutscene Sidebars & Rumble Strength (`10%–100%`):** Ambient-blurred sidebars keep `4:3` video cutscenes proportional on `16:9` / `21:9` displays, paired with adjustable controller vibration intensity.
+  *(Bingkai samping blur ambien untuk menjaga cutscene video `4:3` tetap proporsional di layar `16:9` / `21:9`, dilengkapi pengatur intensitas getaran gamepad `10%–100%`.)*
+
+### 🔧 Fixed & Improved / Perbaikan & Peningkatan
+
+- **Save File Integrity & Recovery:** Fixed an issue where automatic backup files inside `mc0/` could make the game flag valid saves as corrupted after multiple plays. Backups are now stored safely outside `mc0/`, and previously affected saves load cleanly again without losing progress.
+  *(Memperbaiki bug file backup otomatis di dalam folder `mc0/` yang membuat save terbaca rusak setelah beberapa kali bermain. Backup kini disimpan di luar `mc0/`, dan save lama yang sudah terdampak otomatis terbaca normal kembali.)*
+- **Hybrid-GPU Laptop Selection & Frame Pacing (`59.94 Hz`):** Added dedicated high-performance GPU hints for dual-GPU laptops, removed periodic save polling hitches during gameplay, aligned NTSC `59.94 Hz` frame pacing, and improved distant depth stability to reduce Z-fighting flicker.
+  *(Menambahkan prioritas pemilihan GPU diskret pada laptop dual-GPU, menghilangkan beban polling penyimpanan saat bermain, menyelaraskan frame pacing NTSC `59.94 Hz`, serta mengurangi kedipan geometri kejauhan (`Z-fighting`).)*
+
+---
 ## [1.1.0] - 2026-12-15
 
 ### ✨ Added / Fitur Baru
