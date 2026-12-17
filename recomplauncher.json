@@ -59,7 +59,7 @@
         "Settings/pause_on_menu": "1",
         "Settings/upscale": "2",
         "Settings/vsync": "1",
-        "Settings/fullscreen": "0",
+        "Settings/fullscreen": "1",
         "Settings/master_volume": "1",
         "Settings/bgm_volume": "1",
         "Settings/sfx_volume": "1",
@@ -112,7 +112,7 @@
       "id": "fullscreen",
       "label": "Fullscreen",
       "help": "Start in borderless fullscreen (always enabled in Big Picture mode; toggle live with F11 or Alt+Enter).",
-      "defaults": { "Settings/fullscreen": "0" },
+      "defaults": { "Settings/fullscreen": "1" },
       "choices": [
         { "label": "Windowed", "set": { "Settings/fullscreen": "0" } },
         { "label": "Borderless Fullscreen", "set": { "Settings/fullscreen": "1" } }

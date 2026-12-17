@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.2.1] - 2026-12-17
+
+### 🔧 Fixed & Improved / Perbaikan & Peningkatan
+
+- **HD & Vector Texture Pack Performance:** Expanded the replacement texture cache budget (128 MB → 512 MB), added per-frame upload pacing, and enabled dual-thread background image decoding to eliminate menu/stage hitches when using texture packs.
+  *(Meningkatkan cache tekstur replacement menjadi 512 MB, membatasi laju upload per frame, serta memakai dua thread decoder asinkron agar paket tekstur HD/UI berjalan ringan tanpa patah-patah.)*
+- **Smooth Analog Stick Movement & Camera:** Switched XInput thumbsticks to direct low-latency polling with a radial deadzone, continuous rescaling, and smooth diagonal reach compensation so analog controls feel fluid like the D-pad.
+  *(Memperbaiki respon stik analog dengan polling XInput langsung serta radial deadzone, rescaling kontinu, dan kompensasi jangkauan diagonal agar gerakan analog sehalus D-pad.)*
+- **Borderless Fullscreen Default:** Enabled **Borderless Fullscreen** by default in ecomplauncher.json and runtime fallback settings (toggle anytime via F11 or Alt+Enter).
+  *(Menyetel **Borderless Fullscreen** sebagai bawaan di ecomplauncher.json maupun pengaturan default runtime; tekan F11 atau Alt+Enter untuk beralih mode jendela.)*
+- **Keyboard `Esc` Key Fix:** Disabled the default `Esc`-to-exit shortcut so pressing `Esc` works cleanly as **Circle / Back** and menu cancel without closing the game.
+  *(Mematikan pintasan keluar instan pada tombol `Esc` agar `Esc` berfungsi normal sebagai **Circle / Back** di menu tanpa menutup game secara mendadak.)*
+
+---
 ## [1.2.0] - 2026-12-17
 
 ### ✨ Added / Fitur Baru
