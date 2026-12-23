@@ -44,7 +44,8 @@
 | ⚠️ [Known Issues](docs/KNOWN_ISSUES.md) | Current v1.1 limitations & bug reporting template *(Limitasi versi 1.1 & cara lapor bug)* |
 | 🏆 [Credits](docs/CREDITS.md) | Project lead, open-source libraries, & community acknowledgments *(Kredit & ucapan terima kasih)* |
 | 📜 [Changelog](CHANGELOG.md) | Release history *(Catatan rilis)* |
-| ⚖️ [Disclaimer](DISCLAIMER.md) & [License](LICENSE.md) | Legal terms & MIT license scope *(Ketentuan legal & lisensi MIT)* |
+| 🐧 [Steam Deck & Linux Guide](docs/STEAM_DECK_GUIDE.md) | Linux x64 & Steam Deck setup *(Panduan Linux & Steam Deck)* |
+| ⚖️ [Disclaimer](DISCLAIMER.md) & [License (GPL-3.0)](LICENSE.md) | Legal terms & GPL-3.0 source license *(Ketentuan legal & lisensi GPL-3.0)* |
 
 ---
 
@@ -59,6 +60,40 @@
 3. Follow the full instructions in [docs/INSTALL.md](docs/INSTALL.md).
 
 *(Pilih cara tercepat lewat **RecompLauncher** atau unduh **`Basara2_Heroes_NativePC_Portable.zip`** (serta opsional **`Basara2_UI_Texture_Packs.zip`**) dari tab Releases, ekstrak ke `C:\Games\Basara2PC\`, siapkan salinan legal `SLPM-66848` milikmu di folder terpisah, lalu buka `Basara2_Launcher.exe` dan klik **PLAY**. Lihat panduan lengkap di [docs/INSTALL.md](docs/INSTALL.md).)*
+
+---
+
+## 🐧 Linux x64 & Steam Deck Setup / Instalasi Linux x64 & Steam Deck
+
+1. Download **`Basara2_Heroes_Linux_x64_Portable.tar.gz`** from [Releases](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC/releases) and extract it (e.g. `~/Games/Basara2Linux/`).
+2. Double-click **`Basara2_Heroes.desktop`** or **`Basara2_Launcher`** (or run `./Play_Basara2_Linux.sh`) to open the native Linux GUI launcher, select your legal `SLPM_668.48` or `.iso`, choose `Auto-Detect GPU`, and click **PLAY**.
+3. **System libraries (Ubuntu / Debian / SteamOS):** OpenGL 4.3+, X11 (`libX11`, `libXrandr`, `libXi`, `libXinerama`, `libXcursor`), PulseAudio/PipeWire (`libpulse`, `libasound2`), and FFmpeg (`libavcodec`, `libavformat`, `libavutil`, `libswscale`, `libswresample`). See [docs/STEAM_DECK_GUIDE.md](docs/STEAM_DECK_GUIDE.md).
+
+*(Unduh **`Basara2_Heroes_Linux_x64_Portable.tar.gz`**, ekstrak, lalu buka **`Basara2_Launcher`** atau `./Play_Basara2_Linux.sh` untuk memilih `SLPM_668.48` / `.iso` Anda dan klik **PLAY**.)*
+
+---
+
+## 🛠️ Build from Source (GPL-3.0) / Kompilasi dari Source
+
+> You must supply your own legal `SLPM_668.48` PS2 ELF to generate the game-specific C++ translation files with `ps2xRecomp` before building `ps2EntryRunner`.
+
+- **Linux x64:**
+  ```bash
+  cmake -S PS2Recomp -B build-linux -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="-msse4.1"
+  cmake --build build-linux --target ps2xRecomp -j$(nproc)
+  ./build-linux/ps2xRecomp/ps2xRecomp config/recomp.toml
+  cmake --build build-linux --target ps2EntryRunner -j$(nproc)
+  cmake -S launcher/linux -B build-launcher -DCMAKE_BUILD_TYPE=Release -DPS2_LINUX_BUILD=$PWD/build-linux -DRAYLIB_SRC_DIR=$PWD/build-linux/_deps/raylib-src
+  cmake --build build-launcher -j$(nproc)
+  ```
+- **Windows x64 (VS 2022 Build Tools + CMake):**
+  ```powershell
+  cmake -S PS2Recomp -B build-win -G "Visual Studio 17 2022" -A x64
+  cmake --build build-win --config RelWithDebInfo --target ps2xRecomp
+  .\build-win\ps2xRecomp\RelWithDebInfo\ps2xRecomp.exe config\recomp.toml
+  msbuild build-win\ps2xRuntime\ps2EntryRunner.vcxproj /m:1 /p:CL_MPCount=1 /p:Configuration=RelWithDebInfo /p:Platform=x64
+  .\launcher\windows\build_native_launcher.ps1
+  ```
 
 ---
 

@@ -1,0 +1,23 @@
+name: Build macOS (Experimental)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install macOS build dependencies
+        run: brew install cmake ninja sdl2 ffmpeg
+
+      - name: Configure CMake (ps2_runtime)
+        run: |
+          cmake -S 01_REPOS/PS2Recomp -B build-macos -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DPS2X_ENABLE_RUNNER_UNITY_BUILD=ON
+
+      - name: Build ps2_runtime
+        run: cmake --build build-macos --target ps2_runtime -- -j2

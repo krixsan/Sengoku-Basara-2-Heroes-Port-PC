@@ -1,0 +1,30 @@
+name: Build Linux x64 (Experimental)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config \
+            libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libasound2-dev libpulse-dev libsdl2-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev
+
+      - name: Configure CMake (ps2_runtime)
+        run: |
+          cmake -S 01_REPOS/PS2Recomp -B build-linux -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_FLAGS="-msse4.1" \
+            -DPS2X_ENABLE_RUNNER_UNITY_BUILD=ON
+
+      - name: Build ps2_runtime
+        run: cmake --build build-linux --target ps2_runtime -- -j2

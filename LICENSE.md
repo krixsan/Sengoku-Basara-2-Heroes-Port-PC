@@ -1,10 +1,10 @@
 # 📜 License / Lisensi
 
 > **Scope Notice (EN):**
-> This MIT license applies to the launcher, wrapper code, documentation, and mod infrastructure of this project. Game content, including *Sengoku Basara 2: Heroes*, is © Capcom Co., Ltd. All rights reserved.
+> The engine, recompiler, runtime, and native launcher source code in this repository (based on **PS2Recomp**) are licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](LICENSE). Game content, including *Sengoku Basara 2: Heroes*, is © Capcom Co., Ltd. All rights reserved.
 >
 > **Catatan Cakupan (ID):**
-> Lisensi MIT ini berlaku untuk kode launcher, wrapper, dokumentasi, dan infrastruktur mod dari proyek ini. Seluruh konten game, termasuk *Sengoku Basara 2: Heroes*, merupakan hak cipta © Capcom Co., Ltd. Seluruh hak cipta dilindungi.
+> Kode sumber engine, recompiler, runtime, dan launcher native pada repositori ini (berbasis **PS2Recomp**) dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)** — lihat [`LICENSE`](LICENSE). Seluruh konten game, termasuk *Sengoku Basara 2: Heroes*, merupakan hak cipta © Capcom Co., Ltd.
 
 ---
 
@@ -15,24 +15,11 @@
 
 ---
 
-## MIT License
+## GNU General Public License v3.0 (GPL-3.0)
 
-Copyright (c) 2026 krixsan
+Full license text is provided in [`LICENSE`](LICENSE).
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+## Third-Party Credits
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+- **PS2Recomp** (GPL-3.0) — foundation static recompilation framework
+- **Dear ImGui** (MIT), **Raylib** & **rlImGui** (zlib), **SDL2** (zlib), **FFmpeg** (LGPL-2.1), **Barlow Fonts** (SIL OFL 1.1)

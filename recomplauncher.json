@@ -33,7 +33,7 @@
     }
   ],
   "start": {
-    "program": ["bin/ps2EntryRunner.exe"],
+    "program": ["bin/ps2EntryRunner.exe", "bin/ps2EntryRunner"],
     "args": ["--game={input:game}"]
   },
   "config": [
@@ -816,6 +816,11 @@
   "system": {
     "windows": {
       "version": "10",
+      "graphics": {
+        "opengl": "4.3"
+      }
+    },
+    "linux": {
       "graphics": {
         "opengl": "4.3"
       }

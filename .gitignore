@@ -1,20 +1,35 @@
-# Source code — never
-*.cpp
-*.cxx
-*.inl
+# Build & binary outputs
+build/
+03_BUILD/
+dist/
+*.exe
+*.dll
 *.pdb
 *.map
-!*.html
+*.lib
+*.a
+*.o
+*.obj
+*.zip
+*.tar.gz
+
+# Auto-generated ELF codegen (never commit copyrighted game translations)
+PS2Recomp/ps2xRuntime/src/runner/sub_*.cpp
+PS2Recomp/ps2xRuntime/src/runner/entry_*.cpp
 
 # Copyrighted & user local data
 00_GAME_DUMP/
 mc0/
 mc1/
+*.iso
+*.bin
+*.elf
 *.gs
 *.gs.xz
 *.gs.zst
 *.wav
 *.log
+04_LOGS/
 bug_manual_*/
 bug_auto_*/
 
@@ -23,15 +38,11 @@ mods/*/
 mods/mods_state.ini
 !mods/README.md
 
-# Build artifacts
-dist/
-*.zip
-*.exe
-*.dll
-
-# Internal config
+# Internal config & local state
 basara2.ini
 controls.ini
+launcher_state.ini
+backups/
 HANDOFF.md
 
 # Caches
