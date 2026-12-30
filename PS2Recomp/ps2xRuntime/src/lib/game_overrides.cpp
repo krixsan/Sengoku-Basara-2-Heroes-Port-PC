@@ -38,14 +38,6 @@ namespace ps2_stubs
                                    uint32_t &sizeOut);
 }
 
-void sub_001198F8_0x1198f8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_0011A8E0_0x11a8e0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_001BD158_0x1bd158(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_001BDB90_0x1bdb90(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_00213F10_0x213f10(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_0023D638_0x23d638(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_00302340_0x302340(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-
 namespace
 {
     std::mutex &registryMutex()
@@ -237,6 +229,18 @@ namespace ps2_game_overrides
             return basaraFloatOrderKey(a) < basaraFloatOrderKey(b);
         }
 
+        inline bool basaraFloatLe(float a, float b) noexcept
+        {
+            return basaraFloatOrderKey(a) <= basaraFloatOrderKey(b);
+        }
+
+        inline float basaraVuFix(float v) noexcept
+        {
+            if (!std::isfinite(v))
+                return std::signbit(v) ? -3.4028235e38f : 3.4028235e38f;
+            return v;
+        }
+
         inline bool basaraReadBytes(const uint8_t *rdram, uint32_t addr, void *dst, size_t size) noexcept
         {
             const uint8_t *ptr = getConstMemPtr(rdram, addr);
@@ -306,6 +310,13 @@ namespace ps2_game_overrides
             return v;
         }
 
+        inline uint64_t basaraReadU64(const uint8_t *rdram, uint32_t addr) noexcept
+        {
+            uint64_t v = 0ull;
+            (void)basaraReadBytes(rdram, addr, &v, sizeof(v));
+            return v;
+        }
+
         inline void basaraWriteU8(uint8_t *rdram, uint32_t addr, uint8_t v) noexcept
         {
             (void)basaraWriteBytes(rdram, addr, &v, sizeof(v));
@@ -317,6 +328,11 @@ namespace ps2_game_overrides
         }
 
         inline void basaraWriteU32(uint8_t *rdram, uint32_t addr, uint32_t v) noexcept
+        {
+            (void)basaraWriteBytes(rdram, addr, &v, sizeof(v));
+        }
+
+        inline void basaraWriteU64(uint8_t *rdram, uint32_t addr, uint64_t v) noexcept
         {
             (void)basaraWriteBytes(rdram, addr, &v, sizeof(v));
         }
@@ -1809,6 +1825,393 @@ namespace ps2_game_overrides
             }
         }
 
+        // Exact native R5900 implementations of the 9 hot vtable sub-entry functions in SLPM_668.48
+        // that are not emitted as standalone entries in register_functions.cpp.
+        // Replaces parent-function aliasing (which caused 0x1BD198 cIdPoly4F::Trans to fall through into
+        // 0x1BD158 ~cIdPoly4F and crash Free Battle cBriefing Equipment Select at 0x1BEB08 -> 0x0)
+        // while still eliminating ~93% of steady-state software interpreter trips.
+
+        // 0x00119990: cEffect conditional flag toggle on *(u16*)(a0 + 0xFC) (bits 0x2 and 0x4).
+        void basaraHot_0x119990(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            const uint32_t a0 = GPR_U32(ctx, 4);
+            const uint32_t a1 = GPR_U32(ctx, 5) & 0xFFu;
+            const uint32_t a2 = GPR_U32(ctx, 6);
+            const uint32_t a3 = GPR_U32(ctx, 7);
+            const uint32_t t0 = GPR_U32(ctx, 8);
+            const uint32_t t1 = GPR_U32(ctx, 9);
+            const uint32_t t2 = GPR_U32(ctx, 10);
+
+            if (basaraReadU16(rdram, a0 + 0xCAu) != a2 && a2 != 0xFFFFFFFFu)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+            if (basaraReadU32(rdram, a0 + 0xF8u) != a3 && a3 != 0xFFFFFFFFu)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+            if (basaraReadU32(rdram, a0 + 0x114u) != t1 && t1 != 0u)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+            if (basaraReadU32(rdram, a0 + 0x11Cu) != t0 && t0 != 0u)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+
+            uint16_t flags = basaraReadU16(rdram, a0 + 0xFCu);
+            if (a1 == 0u)
+            {
+                if (t2 == 1u)
+                    flags &= 0xFFFDu;
+                flags &= 0xFFFBu;
+            }
+            else
+            {
+                if (t2 == 1u)
+                    flags |= 0x0002u;
+                flags |= 0x0004u;
+            }
+            basaraWriteU16(rdram, a0 + 0xFCu, flags);
+            ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // 0x0011B440: cEffect per-frame particle step (frame counter, velocity damping, VU0 VMUL color/scale, alpha hold).
+        void basaraHot_0x11B440(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            const uint32_t a1 = GPR_U32(ctx, 4);
+
+            if (basaraReadU8(rdram, a1 + 0xDDu) == 0u)
+            {
+                const uint8_t prevDc = basaraReadU8(rdram, a1 + 0xDCu);
+                const uint32_t pD8 = basaraReadU32(rdram, a1 + 0xD8u);
+                const uint8_t nextDc = static_cast<uint8_t>(prevDc + 1u);
+                basaraWriteU8(rdram, a1 + 0xDCu, nextDc);
+
+                const uint32_t obj = basaraReadU32(rdram, pD8);
+                const uint8_t limit = basaraReadU8(rdram, obj + 3u);
+                if (nextDc >= limit)
+                {
+                    const uint16_t objFlags = basaraReadU16(rdram, obj);
+                    if ((objFlags & 1u) != 0u)
+                    {
+                        basaraWriteU8(rdram, a1 + 0xDCu, 0u);
+                    }
+                    else if ((objFlags & 2u) != 0u)
+                    {
+                        basaraWriteU8(rdram, a1 + 0xDCu, prevDc);
+                        basaraWriteU16(rdram, a1 + 0xFCu, static_cast<uint16_t>(basaraReadU16(rdram, a1 + 0xFCu) & 0xFFF7u));
+                    }
+                    else
+                    {
+                        basaraWriteU8(rdram, a1 + 0xDCu, prevDc);
+                        basaraWriteU16(rdram, a1 + 0xFCu, static_cast<uint16_t>((basaraReadU16(rdram, a1 + 0xFCu) | 0x0010u) & 0xFFFBu));
+                    }
+                }
+                basaraWriteU8(rdram, a1 + 0xDDu, basaraReadU8(rdram, a1 + 0xDEu));
+            }
+
+            const uint8_t cnt190 = basaraReadU8(rdram, a1 + 0x190u);
+            if (cnt190 != 0u)
+            {
+                basaraWriteU8(rdram, a1 + 0x190u, static_cast<uint8_t>(cnt190 - 1u));
+            }
+            else
+            {
+                const float f2 = basaraReadFloat(rdram, a1 + 0x178u);
+                const float f3 = basaraReadFloat(rdram, a1 + 0x17Cu);
+                const float f4 = basaraReadFloat(rdram, a1 + 0x180u);
+                const float f6 = ps2_fadd(f2, f3);
+                const float f5 = ps2_fadd(f2, f4);
+                basaraWriteFloat(rdram, a1 + 0x188u, ps2_fadd(basaraReadFloat(rdram, a1 + 0x188u), f6));
+                basaraWriteFloat(rdram, a1 + 0x18Cu, ps2_fadd(basaraReadFloat(rdram, a1 + 0x18Cu), f5));
+
+                const uint32_t p10c = basaraReadU32(rdram, a1 + 0x10Cu);
+                const float damp = basaraReadFloat(rdram, p10c + 0x5Cu);
+                basaraWriteFloat(rdram, a1 + 0x178u, ps2_fmul(f2, damp));
+                basaraWriteFloat(rdram, a1 + 0x17Cu, ps2_fmul(f3, damp));
+                basaraWriteFloat(rdram, a1 + 0x180u, ps2_fmul(f4, damp));
+            }
+
+            // lqc2 vf20, 0x60(a1); lqc2 vf21, 0x70(a1); vmul.xyzw vf20, vf20, vf21; sqc2 vf20, 0x60(a1)
+            const uint32_t addr60 = (a1 + 0x60u) & ~0xFu;
+            const uint32_t addr70 = (a1 + 0x70u) & ~0xFu;
+            float vecC[4]{};
+            float vecM[4]{};
+            (void)basaraReadBytes(rdram, addr60, vecC, sizeof(vecC));
+            (void)basaraReadBytes(rdram, addr70, vecM, sizeof(vecM));
+            for (int i = 0; i < 4; ++i)
+                vecC[i] = basaraVuFix(vecC[i] * vecM[i]);
+            (void)basaraWriteBytes(rdram, addr60, vecC, sizeof(vecC));
+
+            if (basaraFloatLe(basaraReadFloat(rdram, a1 + 0x6Cu), 1.0f))
+                basaraWriteU16(rdram, a1 + 0xFCu, static_cast<uint16_t>(basaraReadU16(rdram, a1 + 0xFCu) | 0x0010u));
+
+            const int8_t b111 = static_cast<int8_t>(basaraReadU8(rdram, a1 + 0x111u));
+            if (b111 > 0)
+            {
+                basaraWriteFloat(rdram, a1 + 0x7Cu, 1.0f);
+                basaraWriteFloat(rdram, a1 + 0x6Cu, ps2_fmul(basaraReadFloat(rdram, a1 + 0x6Cu), 0.99f));
+            }
+            else
+            {
+                const uint8_t v1 = basaraReadU8(rdram, a1 + 0x108u);
+                if (v1 != 0u)
+                {
+                    const uint16_t flagsE0 = basaraReadU16(rdram, a1 + 0xE0u);
+                    if ((flagsE0 & 2u) == 0u)
+                    {
+                        const float f0 = basaraReadFloat(rdram, a1 + 0x6Cu);
+                        const float f1 = basaraReadFloat(rdram, a1 + 0xE4u);
+                        if (basaraFloatLe(f1, f0))
+                        {
+                            basaraWriteFloat(rdram, a1 + 0x6Cu, f1);
+                            basaraWriteFloat(rdram, a1 + 0x7Cu, 1.0f);
+                            basaraWriteU16(rdram, a1 + 0xE0u, static_cast<uint16_t>(flagsE0 | 2u));
+                        }
+                    }
+                    else
+                    {
+                        const uint8_t dec = static_cast<uint8_t>(v1 - 1u);
+                        basaraWriteU8(rdram, a1 + 0x108u, dec);
+                        if (dec == 0u)
+                            basaraWriteFloat(rdram, a1 + 0x7Cu, basaraReadFloat(rdram, a1 + 0xE8u));
+                    }
+                }
+            }
+
+            basaraWriteU8(rdram, a1 + 0xDDu, static_cast<uint8_t>(basaraReadU8(rdram, a1 + 0xDDu) - 1u));
+            ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // 0x001BD198 (cIdPoly4F::Trans) and 0x001BDBA0 (cIdPoly4S::Trans):
+        // Unwind-safe native implementations with exact 128-byte stack layout and switch(ctx->pc) resume labels.
+        template <bool IsPoly4S>
+        void basaraHot_cIdPoly4Trans(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            constexpr uint32_t kEntryPc = IsPoly4S ? 0x001BDBA0u : 0x001BD198u;
+            constexpr uint32_t kCall1Pc = IsPoly4S ? 0x001BDC38u : 0x001BD22Cu;
+            constexpr uint32_t kRet1Pc = IsPoly4S ? 0x001BDC40u : 0x001BD234u;
+            constexpr uint32_t kCall2aPc = IsPoly4S ? 0x001BDC5Cu : 0x001BD250u;
+            constexpr uint32_t kRet2aPc = IsPoly4S ? 0x001BDC64u : 0x001BD258u;
+            constexpr uint32_t kCall2bPc = IsPoly4S ? 0x001BDC6Cu : 0x001BD260u;
+            constexpr uint32_t kRet2Pc = IsPoly4S ? 0x001BDC74u : 0x001BD268u;
+            constexpr uint32_t kCall3Pc = IsPoly4S ? 0x001BDC74u : 0x001BD268u;
+            constexpr uint32_t kRet3Pc = IsPoly4S ? 0x001BDC7Cu : 0x001BD270u;
+            constexpr uint32_t kCall4Pc = IsPoly4S ? 0x001BDC84u : 0x001BD278u;
+            constexpr uint32_t kRet4Pc = IsPoly4S ? 0x001BDC8Cu : 0x001BD280u;
+
+            switch (ctx->pc)
+            {
+            case kEntryPc:
+                goto label_entry;
+            case kRet1Pc:
+                goto label_ret1;
+            case kRet2aPc:
+                goto label_ret2;
+            case kRet2Pc:
+                goto label_ret2;
+            case kRet3Pc:
+                goto label_ret3;
+            case kRet4Pc:
+                goto label_epilogue;
+            default:
+                break;
+            }
+
+        label_entry:
+            {
+                const uint32_t curPtr = basaraReadU32(rdram, 0x00581A78u);
+                const uint32_t basePtr = basaraReadU32(rdram, 0x00581A7Cu);
+                const uint32_t capBytes = basaraReadU32(rdram, 0x00581A80u);
+                const uint32_t availQwc = (capBytes - (curPtr - basePtr)) >> 4u;
+
+                const uint32_t sp = ADD32(GPR_U32(ctx, 29), static_cast<uint32_t>(-128));
+                SET_GPR_S32(ctx, 29, static_cast<int32_t>(sp));
+                WRITE128(ADD32(sp, 112u) & ~0xFu, GPR_VEC(ctx, 16));
+                basaraWriteU64(rdram, sp + 96u, GPR_U64(ctx, 31));
+                SET_GPR_U64(ctx, 16, GPR_U64(ctx, 4));
+
+                basaraWriteU32(rdram, sp + 0u, 0u);
+                basaraWriteU8(rdram, sp + 4u, 4u);
+                basaraWriteU8(rdram, sp + 5u, 15u);
+                basaraWriteU8(rdram, sp + 6u, 5u);
+                basaraWriteU8(rdram, sp + 7u, 2u);
+                basaraWriteU8(rdram, sp + 8u, 0u);
+                basaraWriteU8(rdram, sp + 9u, IsPoly4S ? 1u : 0u);
+                basaraWriteU8(rdram, sp + 10u, 0u);
+                basaraWriteU8(rdram, sp + 11u, 0u);
+                basaraWriteU8(rdram, sp + 12u, 0u);
+                basaraWriteU8(rdram, sp + 13u, 255u);
+                basaraWriteU32(rdram, sp + 16u, 0xFFFFFFFFu);
+                basaraWriteU64(rdram, sp + 24u, 65ull);
+
+                if (availQwc <= 15u)
+                    goto label_epilogue;
+
+                SET_GPR_U32(ctx, 31, kRet1Pc);
+                SET_GPR_U64(ctx, 4, GPR_U64(ctx, 16));
+                ctx->pc = 0x00244CC8u;
+                if (!runtime->dispatchGuestBranch(rdram, ctx, 0x00244CC8u, kCall1Pc, kRet1Pc,
+                                                  PS2Runtime::GuestBranchKind::DirectCall, "JAL"))
+                {
+                    return;
+                }
+                ctx->pc = kRet1Pc;
+            }
+
+        label_ret1:
+            {
+                const uint32_t obj = GPR_U32(ctx, 16);
+                SET_GPR_U64(ctx, 4, GPR_U64(ctx, 16));
+                if (basaraReadU32(rdram, obj + 0x1D0u) != 0u || basaraReadU32(rdram, obj + 0x1D4u) != 0u)
+                {
+                    SET_GPR_U64(ctx, 5, GPR_U64(ctx, 29));
+                    SET_GPR_U64(ctx, 6, 0ull);
+                    SET_GPR_U32(ctx, 31, kRet2aPc);
+                    ctx->pc = 0x001BBDB8u;
+                    if (!runtime->dispatchGuestBranch(rdram, ctx, 0x001BBDB8u, kCall2aPc, kRet2aPc,
+                                                      PS2Runtime::GuestBranchKind::DirectCall, "JAL"))
+                    {
+                        return;
+                    }
+                    ctx->pc = kRet2Pc;
+                }
+                else
+                {
+                    SET_GPR_U64(ctx, 5, GPR_U64(ctx, 29));
+                    SET_GPR_U32(ctx, 31, kRet2Pc);
+                    ctx->pc = 0x001BA498u;
+                    if (!runtime->dispatchGuestBranch(rdram, ctx, 0x001BA498u, kCall2bPc, kRet2Pc,
+                                                      PS2Runtime::GuestBranchKind::DirectCall, "JAL"))
+                    {
+                        return;
+                    }
+                    ctx->pc = kRet2Pc;
+                }
+            }
+
+        label_ret2:
+            {
+                SET_GPR_U64(ctx, 4, GPR_U64(ctx, 16));
+                SET_GPR_U32(ctx, 31, kRet3Pc);
+                ctx->pc = 0x00244D08u;
+                if (!runtime->dispatchGuestBranch(rdram, ctx, 0x00244D08u, kCall3Pc, kRet3Pc,
+                                                  PS2Runtime::GuestBranchKind::DirectCall, "JAL"))
+                {
+                    return;
+                }
+                ctx->pc = kRet3Pc;
+            }
+
+        label_ret3:
+            {
+                const uint32_t obj = GPR_U32(ctx, 16);
+                SET_GPR_U64(ctx, 4, GPR_U64(ctx, 16));
+                SET_GPR_S32(ctx, 5, static_cast<int32_t>(basaraReadU32(rdram, obj + 0x1C0u)));
+                SET_GPR_S32(ctx, 6, static_cast<int32_t>(basaraReadU32(rdram, obj + 0x168u)));
+                SET_GPR_U32(ctx, 31, kRet4Pc);
+                ctx->pc = 0x002450E8u;
+                if (!runtime->dispatchGuestBranch(rdram, ctx, 0x002450E8u, kCall4Pc, kRet4Pc,
+                                                  PS2Runtime::GuestBranchKind::DirectCall, "JAL"))
+                {
+                    return;
+                }
+                ctx->pc = kRet4Pc;
+            }
+
+        label_epilogue:
+            {
+                const uint32_t sp = GPR_U32(ctx, 29);
+                SET_GPR_U64(ctx, 2, 0ull);
+                SET_GPR_VEC(ctx, 16, READ128(ADD32(sp, 112u) & ~0xFu));
+                SET_GPR_U64(ctx, 31, basaraReadU64(rdram, sp + 96u));
+                SET_GPR_S32(ctx, 29, static_cast<int32_t>(ADD32(sp, 128u)));
+                ctx->pc = GPR_U32(ctx, 31);
+            }
+        }
+
+        // 0x00214010: Updates sprite/draw priority fields (+0x1F0, +0x1F2) from global table state.
+        void basaraHot_0x214010(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            const uint32_t a1 = GPR_U32(ctx, 4);
+            const uint32_t idx = basaraReadU32(rdram, 0x00305A78u);
+            const int8_t flag = static_cast<int8_t>(basaraReadU8(rdram, a1 + (idx << 1u) + 0x1BCu));
+            if (flag != 0)
+            {
+                basaraWriteU16(rdram, a1 + 0x1F0u, 0u);
+                basaraWriteU16(rdram, a1 + 0x1F2u, 7u);
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+
+            const uint16_t mode = basaraReadU16(rdram, a1 + 0x282u);
+            if (mode == 1u)
+            {
+                const uint16_t base = basaraReadU16(rdram, a1 + 0x284u);
+                const uint16_t g = basaraReadU16(rdram, 0x0030EE70u);
+                basaraWriteU16(rdram, a1 + 0x1F0u, static_cast<uint16_t>(base + g));
+            }
+            else if (mode == 0u)
+            {
+                const uint16_t g = basaraReadU16(rdram, 0x0030EE70u);
+                basaraWriteU16(rdram, a1 + 0x1F0u, static_cast<uint16_t>(g + 2u));
+            }
+            else if (mode == 2u)
+            {
+                const uint16_t base = basaraReadU16(rdram, a1 + 0x284u);
+                basaraWriteU16(rdram, a1 + 0x1F2u, 5u);
+                basaraWriteU16(rdram, a1 + 0x1F0u, base);
+            }
+            ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // 0x002140B0: UV scroll accumulator wrapping [-1.0f, 1.0f] back to 0.0f.
+        void basaraHot_0x2140B0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            const uint32_t a0 = GPR_U32(ctx, 4);
+            const float u = ps2_fadd(basaraReadFloat(rdram, a0 + 0x2A0u), basaraReadFloat(rdram, a0 + 0x2A8u));
+            const float v = ps2_fadd(basaraReadFloat(rdram, a0 + 0x2A4u), basaraReadFloat(rdram, a0 + 0x2ACu));
+            basaraWriteFloat(rdram, a0 + 0x2A0u, u);
+            basaraWriteFloat(rdram, a0 + 0x2A4u, v);
+
+            if (basaraFloatLe(1.0f, u) || basaraFloatLe(u, -1.0f))
+                basaraWriteU32(rdram, a0 + 0x2A0u, 0u);
+            if (basaraFloatLe(1.0f, v) || basaraFloatLe(v, -1.0f))
+                basaraWriteU32(rdram, a0 + 0x2A4u, 0u);
+
+            ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // 0x0023D690: Writes a 1-qword GIF A+D register packet at a1 and returns a1 + 32.
+        void basaraHot_0x23D690(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            const uint32_t a0 = GPR_U32(ctx, 4);
+            const uint32_t a1 = GPR_U32(ctx, 5);
+            basaraWriteU64(rdram, a1 + 0u, 0x1000000000008001ull);
+            basaraWriteU64(rdram, a1 + 8u, 0x0Eull);
+            basaraWriteU64(rdram, a1 + 16u, basaraReadU64(rdram, a0 + 8u));
+            basaraWriteU64(rdram, a1 + 24u, static_cast<uint64_t>(basaraReadU8(rdram, a0 + 4u)));
+            SET_GPR_S32(ctx, 2, static_cast<int32_t>(ADD32(a1, 32u)));
+            ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // 0x003023C0 & 0x003023F0: Traverses linked list nodes via next pointer at +0x184.
+        void basaraHot_0x3023C0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+        {
+            const uint32_t a0 = GPR_U32(ctx, 4);
+            const uint32_t a1 = GPR_U32(ctx, 5);
+            uint32_t node = basaraReadU32(rdram, a0 + 0x184u);
+            for (uint32_t i = 0u; i < a1; ++i)
+                node = basaraReadU32(rdram, node + 0x184u);
+            SET_GPR_S32(ctx, 2, static_cast<int32_t>(node));
+            ctx->pc = GPR_U32(ctx, 31);
+        }
+
         // Sengoku Basara 2: Heroes (SLPM_668.48, NTSC-J) HLE bindings from SNR2 export symbol table.
         // Replaces libpad 3020 guest wrappers with host DualShock 2 stubs (ps2xIOP has no SIO2 hardware),
         // plus PS2-conformant & stack-bounds-safe grid raycast helpers (0x1007D8 / 0x100BC8),
@@ -1850,33 +2253,34 @@ namespace ps2_game_overrides
 
             const int hookedRandCount = (hooked105050 ? 1 : 0) + (hooked105070 ? 1 : 0) + (hooked1050A8 ? 1 : 0);
 
-            // Bind standalone leaf/helper sub-functions that follow `jr $ra` inside the above
-            // generated AOT files and were omitted from register_functions.cpp, eliminating ~93%
-            // of steady-state fallback interpreter trips on Basara 2.
-            struct SubEntryOverride
-            {
-                uint32_t pc;
-                PS2Runtime::RecompiledFunction fn;
-            };
-            const SubEntryOverride missingAotEntries[] = {
-                {0x00119990u, &sub_001198F8_0x1198f8},
-                {0x0011B440u, &sub_0011A8E0_0x11a8e0},
-                {0x001BD198u, &sub_001BD158_0x1bd158},
-                {0x001BDBA0u, &sub_001BDB90_0x1bdb90},
-                {0x00214010u, &sub_00213F10_0x213f10},
-                {0x002140B0u, &sub_00213F10_0x213f10},
-                {0x0023D690u, &sub_0023D638_0x23d638},
-                {0x003023C0u, &sub_00302340_0x302340},
-                {0x003023F0u, &sub_00302340_0x302340},
-            };
+            // Exact native implementations for all 9 hot vtable sub-entries that ps2_recomp does not
+            // emit as standalone entries in register_functions.cpp. Avoids parent-function aliasing
+            // (which broke Free Battle cBriefing Equipment Select) while eliminating ~93% of
+            // steady-state fallback interpreter trips on Basara 2.
             int hookedAotMissing = 0;
-            for (const auto &entry : missingAotEntries)
+            if (runtime.replaceFunction(0x00119990u, &basaraHot_0x119990)) ++hookedAotMissing;
+            if (runtime.replaceFunction(0x0011B440u, &basaraHot_0x11B440)) ++hookedAotMissing;
             {
-                if (runtime.replaceFunction(entry.pc, entry.fn))
-                {
-                    ++hookedAotMissing;
-                }
+                constexpr uint32_t kPoly4FAddrs[6] = {
+                    0x001BD198u, 0x001BD234u, 0x001BD258u, 0x001BD268u, 0x001BD270u, 0x001BD280u};
+                bool ok = true;
+                for (uint32_t addr : kPoly4FAddrs)
+                    ok = runtime.registerFunction(addr, &basaraHot_cIdPoly4Trans<false>) && ok;
+                if (ok) ++hookedAotMissing;
             }
+            {
+                constexpr uint32_t kPoly4SAddrs[6] = {
+                    0x001BDBA0u, 0x001BDC40u, 0x001BDC64u, 0x001BDC74u, 0x001BDC7Cu, 0x001BDC8Cu};
+                bool ok = true;
+                for (uint32_t addr : kPoly4SAddrs)
+                    ok = runtime.registerFunction(addr, &basaraHot_cIdPoly4Trans<true>) && ok;
+                if (ok) ++hookedAotMissing;
+            }
+            if (runtime.replaceFunction(0x00214010u, &basaraHot_0x214010)) ++hookedAotMissing;
+            if (runtime.replaceFunction(0x002140B0u, &basaraHot_0x2140B0)) ++hookedAotMissing;
+            if (runtime.replaceFunction(0x0023D690u, &basaraHot_0x23D690)) ++hookedAotMissing;
+            if (runtime.replaceFunction(0x003023C0u, &basaraHot_0x3023C0)) ++hookedAotMissing;
+            if (runtime.replaceFunction(0x003023F0u, &basaraHot_0x3023C0)) ++hookedAotMissing;
 
             auto lookupOrigFn = [](uint32_t pc) -> PS2Runtime::RecompiledFunction
             {
