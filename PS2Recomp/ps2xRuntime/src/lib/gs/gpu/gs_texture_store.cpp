@@ -144,12 +144,153 @@ void GSTextureStore::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut
     }
 }
 
-uint64_t GSTextureStore::ClutHash() const
+namespace
+{
+    const std::array<uint16_t, 512> &csm1ClutCoords()
+    {
+        static const std::array<uint16_t, 512> kCoords = []()
+        {
+            std::array<uint16_t, 512> xy{};
+            for (uint32_t entry = 0u; entry < 256u; ++entry)
+            {
+                const uint32_t sourceIndex = swizzleClutIndexCSM1(entry);
+                xy[entry * 2u] = static_cast<uint16_t>(sourceIndex & 0x0Fu);
+                xy[entry * 2u + 1u] = static_cast<uint16_t>(sourceIndex >> 4u);
+            }
+            return xy;
+        }();
+        return kCoords;
+    }
+}
+
+bool GSTextureStore::CheckAndUpdateCld(const GSTex0Reg &tex0)
+{
+    const bool fourBit = isFourBitIndexedPsm(tex0.psm);
+    if (!m_vram || (!fourBit && !isEightBitIndexedPsm(tex0.psm)))
+        return false;
+    switch (tex0.cld)
+    {
+    case 1u: break;
+    case 2u: m_clutCbp[0] = tex0.cbp; break;
+    case 3u: m_clutCbp[1] = tex0.cbp; break;
+    case 4u: if (m_clutCbp[0] == tex0.cbp) return false; m_clutCbp[0] = tex0.cbp; break;
+    case 5u: if (m_clutCbp[1] == tex0.cbp) return false; m_clutCbp[1] = tex0.cbp; break;
+    default: return false;
+    }
+    return tex0.cpsm == GS_PSM_CT16 || tex0.cpsm == GS_PSM_CT16S ||
+           tex0.cpsm == GS_PSM_CT32 || tex0.cpsm == GS_PSM_CT24;
+}
+
+void GSTextureStore::DecodeCsm1Full32(uint32_t cbp, uint8_t cpsm, std::array<uint16_t, 512> &outClut) const
+{
+    const auto &xy = csm1ClutCoords();
+    if (cpsm == GS_PSM_CT32)
+    {
+        for (uint32_t i = 0u; i < 256u; ++i)
+        {
+            const uint32_t raw = GSMem::ReadCT32(m_vram, cbp, 1u, xy[i * 2u], xy[i * 2u + 1u]);
+            outClut[i] = static_cast<uint16_t>(raw & 0xFFFFu);
+            outClut[i + 256u] = static_cast<uint16_t>(raw >> 16u);
+        }
+    }
+    else
+    {
+        for (uint32_t i = 0u; i < 256u; ++i)
+        {
+            const uint32_t raw = GSMem::ReadCT24(m_vram, cbp, 1u, xy[i * 2u], xy[i * 2u + 1u]);
+            outClut[i] = static_cast<uint16_t>(raw & 0xFFFFu);
+            outClut[i + 256u] = static_cast<uint16_t>(raw >> 16u);
+        }
+    }
+}
+
+void GSTextureStore::DecodeCsm1Words(const GSTex0Reg &tex0, uint32_t first, uint32_t count, uint32_t *outWords) const
+{
+    const auto &xy = csm1ClutCoords();
+    switch (tex0.cpsm)
+    {
+    case GS_PSM_CT32:
+        for (uint32_t i = 0u; i < count; ++i)
+            outWords[i] = GSMem::ReadCT32(m_vram, tex0.cbp, 1u, xy[(first + i) * 2u], xy[(first + i) * 2u + 1u]);
+        break;
+    case GS_PSM_CT24:
+        for (uint32_t i = 0u; i < count; ++i)
+            outWords[i] = GSMem::ReadCT24(m_vram, tex0.cbp, 1u, xy[(first + i) * 2u], xy[(first + i) * 2u + 1u]);
+        break;
+    case GS_PSM_CT16:
+        for (uint32_t i = 0u; i < count; ++i)
+            outWords[i] = GSMem::ReadCT16(m_vram, tex0.cbp, 1u, xy[(first + i) * 2u], xy[(first + i) * 2u + 1u]);
+        break;
+    case GS_PSM_CT16S:
+        for (uint32_t i = 0u; i < count; ++i)
+            outWords[i] = GSMem::ReadCT16S(m_vram, tex0.cbp, 1u, xy[(first + i) * 2u], xy[(first + i) * 2u + 1u]);
+        break;
+    default:
+        std::memset(outWords, 0, count * sizeof(uint32_t));
+        break;
+    }
+}
+
+bool GSTextureStore::ClutWordsDiffer(const GSTex0Reg &tex0, uint32_t first, const uint32_t *words, uint32_t count) const
+{
+    const bool fourBit = isFourBitIndexedPsm(tex0.psm);
+    const bool sixteenBit = tex0.cpsm == GS_PSM_CT16 || tex0.cpsm == GS_PSM_CT16S;
+    const bool thirtyTwoBit = tex0.cpsm == GS_PSM_CT32 || tex0.cpsm == GS_PSM_CT24;
+    const uint32_t destinationBase = (static_cast<uint32_t>(tex0.csa) & (sixteenBit ? 0x1Fu : 0x0Fu)) << 4u;
+    const bool loadCsm1Suffix = tex0.csm == 0u && thirtyTwoBit && !fourBit;
+    const uint32_t mask = sixteenBit ? 0x1FFu : 0x0FFu;
+    for (uint32_t i = 0u; i < count; ++i)
+    {
+        const uint32_t entry = first + i, raw = words[i];
+        const uint32_t destination = (loadCsm1Suffix ? entry : destinationBase + entry) & mask;
+        if (sixteenBit)
+        {
+            if (m_clut[destination] != static_cast<uint16_t>(raw))
+                return true;
+        }
+        else
+        {
+            if (m_clut[destination] != static_cast<uint16_t>(raw & 0xFFFFu) ||
+                m_clut[destination + 256u] != static_cast<uint16_t>(raw >> 16u))
+                return true;
+        }
+    }
+    return false;
+}
+
+void GSTextureStore::ApplyClutWords(const GSTex0Reg &tex0, uint32_t first, const uint32_t *words, uint32_t count)
+{
+    const bool fourBit = isFourBitIndexedPsm(tex0.psm);
+    const bool sixteenBit = tex0.cpsm == GS_PSM_CT16 || tex0.cpsm == GS_PSM_CT16S;
+    const bool thirtyTwoBit = tex0.cpsm == GS_PSM_CT32 || tex0.cpsm == GS_PSM_CT24;
+    const uint32_t destinationBase = (static_cast<uint32_t>(tex0.csa) & (sixteenBit ? 0x1Fu : 0x0Fu)) << 4u;
+    const bool loadCsm1Suffix = tex0.csm == 0u && thirtyTwoBit && !fourBit;
+    const uint32_t mask = sixteenBit ? 0x1FFu : 0x0FFu;
+    for (uint32_t i = 0u; i < count; ++i)
+    {
+        const uint32_t entry = first + i, raw = words[i];
+        const uint32_t destination = (loadCsm1Suffix ? entry : destinationBase + entry) & mask;
+        if (sixteenBit)
+            m_clut[destination] = static_cast<uint16_t>(raw);
+        else
+        {
+            m_clut[destination] = static_cast<uint16_t>(raw & 0xFFFFu);
+            m_clut[destination + 256u] = static_cast<uint16_t>(raw >> 16u);
+        }
+    }
+}
+
+uint64_t GSTextureStore::HashClut(const std::array<uint16_t, 512> &clut)
 {
     uint64_t hash = 1469598103934665603ull;
-    for (uint16_t v : m_clut)
+    for (uint16_t v : clut)
         hash = (hash ^ v) * 1099511628211ull;
     return hash;
+}
+
+uint64_t GSTextureStore::ClutHash() const
+{
+    return HashClut(m_clut);
 }
 
 uint32_t GSTextureStore::ClutColor(const GSDrawState &state, uint32_t index) const

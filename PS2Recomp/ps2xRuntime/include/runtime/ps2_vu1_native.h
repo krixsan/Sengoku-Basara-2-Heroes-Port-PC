@@ -30,7 +30,7 @@
 #define VU1N_NOINLINE __attribute__((noinline))
 #endif
 
-constexpr uint32_t kNativeMaxDepth = 64u;
+constexpr uint32_t kNativeMaxDepth = 4096u;
 
 namespace vu_fpmode
 {
@@ -206,6 +206,8 @@ struct VU1Interpreter::NativeState
     VU1FlagRing clipRing{};
     bool flagsInRings = false;
     bool fastMode = false;
+    bool progReadsMac = true;
+    bool progHasTightClip = true;
 
     bool enabled = []()
     {

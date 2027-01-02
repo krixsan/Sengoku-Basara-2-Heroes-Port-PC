@@ -27,6 +27,14 @@ public:
     using ClutSource = std::function<bool(const GSTex0Reg &tex0, uint32_t width, const uint16_t *xy, uint32_t count, uint32_t *words)>;
     // TEX0 with an indexed PSM: load the CLUT when TEX0.CLD says so, from `source` or else from the uploaded bytes.
     void LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut, const ClutSource &source = {});
+    bool CheckAndUpdateCld(const GSTex0Reg &tex0);
+    void DecodeCsm1Full32(uint32_t cbp, uint8_t cpsm, std::array<uint16_t, 512> &outClut) const;
+    void DecodeCsm1Words(const GSTex0Reg &tex0, uint32_t first, uint32_t count, uint32_t *outWords) const;
+    bool ClutWordsDiffer(const GSTex0Reg &tex0, uint32_t first, const uint32_t *words, uint32_t count) const;
+    void ApplyClutWords(const GSTex0Reg &tex0, uint32_t first, const uint32_t *words, uint32_t count);
+    const std::array<uint16_t, 512> &ClutData() const { return m_clut; }
+    void SetClutData(const std::array<uint16_t, 512> &clut) { m_clut = clut; }
+    static uint64_t HashClut(const std::array<uint16_t, 512> &clut);
     uint64_t ClutHash() const;
     // 256-entry RGBA palette for the indexed texture described by `state` (CSA/CSM/CPSM + TEXA applied).
     void BuildPalette(const GSDrawState &state, uint32_t out[256]) const;

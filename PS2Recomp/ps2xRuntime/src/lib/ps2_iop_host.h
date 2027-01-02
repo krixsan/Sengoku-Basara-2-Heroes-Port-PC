@@ -115,12 +115,14 @@ private:
         std::vector<uint8_t> data;
     };
     std::vector<DeferredOp> m_deferred;
+    std::mutex m_deferredMutex;
+    std::atomic<bool> m_hasDeferred{false};
     bool m_workerChecked = false;
     bool m_workerEnabled = false;
     bool m_workerStop = false;
-    bool m_workerPending = false;
+    bool m_workerRunning = false;
     std::atomic<bool> m_workerBusy{false};
-    uint64_t m_workerCycles = 0u;
+    uint64_t m_queuedCycles = 0u;
     std::function<void(uint64_t)> m_workerRunSlice;
     std::thread m_workerThread;
     std::mutex m_workerMutex;

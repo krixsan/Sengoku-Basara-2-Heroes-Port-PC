@@ -26,9 +26,18 @@ namespace ps2x::mtvu
     bool workerContext(const PS2Memory *memory, uint32_t &outFbrst) noexcept;
     void publishWorkerVpuStat(const PS2Memory *memory, uint32_t dAndTBits) noexcept;
 
+    struct DataSegment
+    {
+        const uint8_t *data = nullptr;
+        uint32_t size = 0u;
+    };
+
     // Enqueue commands onto MTVU worker (returns false if MTVU is inactive or called from worker thread).
     bool enqueueGifPath3(PS2Memory *memory, const uint8_t *data, uint32_t sizeBytes);
+    bool enqueueGifPath3Segments(PS2Memory *memory, const DataSegment *segments, size_t segmentCount);
     bool enqueueVif1(PS2Memory *memory, const uint8_t *data, uint32_t sizeBytes, uint32_t vu0Fbrst);
+    bool enqueueVif1Segments(PS2Memory *memory, const DataSegment *segments, size_t segmentCount, uint32_t vu0Fbrst);
+    bool enqueueGsPrivWrite(PS2Memory *memory, uint32_t address, uint64_t value, uint32_t widthBytes);
     bool enqueueDrainAndKick(PS2Memory *memory);
     bool enqueuePresentLatch(PS2Memory *memory);
 

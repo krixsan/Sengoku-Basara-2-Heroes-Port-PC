@@ -845,14 +845,14 @@ uint32_t PS2Memory::read32(uint32_t address)
 
     if (isGsPrivReg(address))
     {
-        ps2x::mtvu::waitIdle(this);
         uint32_t off = address & 7;
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
         if (regOff == kGsCsrRegOffset)
         {
-            uint64_t val = gs_regs.csr.load();
+            uint64_t val = gs_regs.csr.load(std::memory_order_acquire);
             return (uint32_t)(val >> (off * 8));
         }
+        ps2x::mtvu::waitIdle(this);
         uint64_t *reg = gsRegPtr(gs_regs, address);
         if (!reg)
             return 0;
@@ -894,12 +894,12 @@ uint64_t PS2Memory::read64(uint32_t address)
 
     if (isGsPrivReg(address))
     {
-        ps2x::mtvu::waitIdle(this);
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
         if (regOff == kGsCsrRegOffset)
         {
-            return gs_regs.csr.load();
+            return gs_regs.csr.load(std::memory_order_acquire);
         }
+        ps2x::mtvu::waitIdle(this);
         uint64_t *reg = gsRegPtr(gs_regs, address);
         return reg ? *reg : 0;
     }
@@ -1058,6 +1058,10 @@ void PS2Memory::write32(uint32_t address, uint32_t value)
     {
         uint32_t off = address & 7;
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
+        if (regOff <= 0x00E0u && ps2x::mtvu::enqueueGsPrivWrite(this, address, value, 4u))
+        {
+            return;
+        }
         if (regOff != kGsCsrRegOffset || (value & ~0x8u) != 0u)
         {
             ps2x::mtvu::waitIdle(this);
@@ -1121,6 +1125,10 @@ void PS2Memory::write64(uint32_t address, uint64_t value)
     if (isGsPrivReg(address))
     {
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
+        if (regOff <= 0x00E0u && ps2x::mtvu::enqueueGsPrivWrite(this, address, value, 8u))
+        {
+            return;
+        }
         if (regOff != kGsCsrRegOffset || (value & ~0x8ull) != 0ull)
         {
             ps2x::mtvu::waitIdle(this);
@@ -1480,16 +1488,21 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                     // Guard against corrupt looping chains only; large Ordering Table VIF1 chains
                     // (e.g. Sengoku Basara 2 classOTW_TAG) routinely exceed 4096 tags per frame.
                     const int kMaxChainTags = 1 << 20;
-                    std::vector<uint8_t> chainBuf = acquireChainBuffer();
+                    const bool autoProcessTransfers =
+                        (channelBase == 0x1000A000u) ? (m_gifPacketCallback || m_gifArbiter != nullptr) : true;
+                    const bool canDirectMtvu =
+                        autoProcessTransfers &&
+                        (channelBase == 0x10009000u || channelBase == 0x1000A000u) &&
+                        ((channelBase == 0x10009000u) ? m_pendingVif1Transfers.empty() : m_pendingGifTransfers.empty()) &&
+                        ps2x::mtvu::isActive(this) &&
+                        !ps2x::mtvu::isWorkerThread(this);
+                    std::vector<uint8_t> chainBuf;
+                    if (!canDirectMtvu)
+                        chainBuf = acquireChainBuffer();
                     static thread_local size_t s_lastChainBytesPerChannel[3] = {64u * 1024u, 64u * 1024u, 64u * 1024u};
                     size_t &s_lastChainBytes = s_lastChainBytesPerChannel[
                         channelBase == 0x10009000u ? 0 : (channelBase == 0x1000A000u ? 1 : 2)];
-                    struct ChainSegment
-                    {
-                        const uint8_t *data;
-                        uint32_t size;
-                    };
-                    static thread_local std::vector<ChainSegment> chainSegments;
+                    static thread_local std::vector<ps2x::mtvu::DataSegment> chainSegments;
                     chainSegments.clear();
 
                     auto translateFast = [&](uint32_t va, uint32_t &outPhys) -> bool
@@ -1684,10 +1697,58 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                         }
                     }
 
+                    if (canDirectMtvu && !chainSegments.empty())
+                    {
+                        bool enqueuedDirect = false;
+                        if (channelBase == 0x10009000u)
+                        {
+                            const uint32_t fbrstSnapshot = ps2x::mtvu::readFbrst(this);
+                            enqueuedDirect = ps2x::mtvu::enqueueVif1Segments(
+                                this, chainSegments.data(), chainSegments.size(), fbrstSnapshot);
+                        }
+                        else
+                        {
+                            uint64_t totalBytes64 = 0u;
+                            for (const ps2x::mtvu::DataSegment &seg : chainSegments)
+                                totalBytes64 += seg.size;
+                            if (totalBytes64 >= 16u && totalBytes64 <= 0xFFFFFFFFull)
+                            {
+                                constexpr uint32_t kGifStat = 0x10003020u;
+                                constexpr uint32_t kGifFqcMask = 0x1F000000u;
+                                const uint32_t observedGifQwc =
+                                    static_cast<uint32_t>(std::min<uint64_t>(16u, totalBytes64 / 16u));
+                                uint32_t &gifStat = m_ioRegisters[kGifStat];
+                                gifStat = (gifStat & ~kGifFqcMask) | (observedGifQwc << 24u);
+                                m_seenGifCopy = true;
+                                m_gifCopyCount.fetch_add(1, std::memory_order_relaxed);
+                            }
+                            enqueuedDirect = ps2x::mtvu::enqueueGifPath3Segments(
+                                this, chainSegments.data(), chainSegments.size());
+                        }
+
+                        if (enqueuedDirect)
+                        {
+                            m_ioRegisters[channelBase + 0x30] = tagAddr;
+                            m_ioRegisters[channelBase + 0x40] = asr0;
+                            m_ioRegisters[channelBase + 0x50] = asr1;
+                            chcr = (chcr & ~(0x3u << 4)) | ((asp & 0x3u) << 4);
+                            chcr = (chcr & 0x0000FFFFu) | (lastTagUpper << 16);
+                            m_ioRegisters[channelBase + 0x00] = chcr & ~0x100u;
+                            m_ioRegisters[channelBase + 0x20] = 0u;
+
+                            ps2x::mtvu::enqueueDrainAndKick(this);
+
+                            const uint32_t cause = (channelBase == 0x10009000u) ? 1u : 2u;
+                            raiseDmacCause(cause);
+                            return true;
+                        }
+                        chainBuf = acquireChainBuffer();
+                    }
+
                     if (!chainSegments.empty())
                     {
                         size_t totalBytes = 0;
-                        for (const ChainSegment &seg : chainSegments)
+                        for (const ps2x::mtvu::DataSegment &seg : chainSegments)
                             totalBytes += seg.size;
                         chainBuf.reserve(std::max<size_t>(totalBytes, s_lastChainBytes));
                         chainBuf.resize(totalBytes);
@@ -1695,7 +1756,7 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                         const size_t segCount = chainSegments.size();
                         for (size_t i = 0; i < segCount; ++i)
                         {
-                            const ChainSegment &seg = chainSegments[i];
+                            const ps2x::mtvu::DataSegment &seg = chainSegments[i];
 #if defined(_MSC_VER) || defined(__x86_64__) || defined(__i386__)
                             if (i + 1u < segCount)
                                 _mm_prefetch(reinterpret_cast<const char *>(chainSegments[i + 1u].data), _MM_HINT_T0);
@@ -2002,30 +2063,30 @@ void PS2Memory::completeDmacChannel(uint32_t channelBase, uint32_t cause)
     static constexpr uint32_t kDStat = 0x1000E010u;
     m_ioRegisters[channelBase] &= ~0x100u;
 
-    uint32_t dstat = m_ioRegisters.count(kDStat) ? m_ioRegisters[kDStat] : 0u;
-    dstat |= 1u << cause;
+    uint32_t &dstatRef = m_ioRegisters[kDStat];
+    uint32_t dstat = dstatRef | (1u << cause);
     const uint32_t status = dstat & 0x3FFu;
     const uint32_t mask = (dstat >> 16u) & 0x3FFu;
     if ((status & mask) != 0u)
         dstat |= 1u << 31u;
     else
         dstat &= ~(1u << 31u);
-    m_ioRegisters[kDStat] = dstat;
+    dstatRef = dstat;
     queueCompletedDmacCause(cause);
 }
 
 void PS2Memory::raiseDmacCause(uint32_t cause)
 {
     static constexpr uint32_t kDStat = 0x1000E010u;
-    uint32_t dstat = m_ioRegisters.count(kDStat) ? m_ioRegisters[kDStat] : 0u;
-    dstat |= 1u << cause;
+    uint32_t &dstatRef = m_ioRegisters[kDStat];
+    uint32_t dstat = dstatRef | (1u << cause);
     const uint32_t status = dstat & 0x3FFu;
     const uint32_t mask = (dstat >> 16u) & 0x3FFu;
     if ((status & mask) != 0u)
         dstat |= 1u << 31u;
     else
         dstat &= ~(1u << 31u);
-    m_ioRegisters[kDStat] = dstat;
+    dstatRef = dstat;
     queueCompletedDmacCause(cause);
 }
 
@@ -2279,8 +2340,8 @@ void PS2Memory::processPendingTransfers()
 
         auto raiseDStatChannel = [&](uint32_t channelBit)
         {
-            uint32_t dstat = m_ioRegisters.count(D_STAT) ? m_ioRegisters[D_STAT] : 0u;
-            dstat |= (1u << channelBit);
+            uint32_t &dstatRef = m_ioRegisters[D_STAT];
+            uint32_t dstat = dstatRef | (1u << channelBit);
 
             const uint32_t status = dstat & 0x3FFu;
             const uint32_t mask = (dstat >> 16) & 0x3FFu;
@@ -2289,7 +2350,7 @@ void PS2Memory::processPendingTransfers()
             else
                 dstat &= ~(1u << 31);
 
-            m_ioRegisters[D_STAT] = dstat;
+            dstatRef = dstat;
         };
 
         if (hadGif)
@@ -2981,15 +3042,15 @@ uint32_t PS2Memory::readIORegister(uint32_t address)
 
     if (isGsPrivReg(address))
     {
-        ps2x::mtvu::waitIdle(this);
         // NB: unreachable from read8/16/32/64 today, same reasoning as the write
         // path above; kept correct for direct callers.
         const uint32_t off = address & 7u;
         const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
         if (regOff == kGsCsrRegOffset)
         {
-            return static_cast<uint32_t>((gs_regs.csr.load() >> (off * 8u)) & 0xFFFFFFFFull);
+            return static_cast<uint32_t>((gs_regs.csr.load(std::memory_order_acquire) >> (off * 8u)) & 0xFFFFFFFFull);
         }
+        ps2x::mtvu::waitIdle(this);
         if (uint64_t *reg = gsRegPtr(gs_regs, address))
         {
             return static_cast<uint32_t>((*reg >> (off * 8u)) & 0xFFFFFFFFull);

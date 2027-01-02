@@ -25,6 +25,8 @@
 extern std::atomic<uint64_t> g_profVif1Us;
 extern std::atomic<uint64_t> g_profGifArbiterUs;
 extern std::atomic<uint64_t> g_profGifDrainUs;
+extern std::atomic<uint64_t> g_profMtvuWaitUs;
+extern std::atomic<uint64_t> g_profMtvuWaitCalls;
 
 namespace ps2x::mtvu
 {
@@ -64,7 +66,7 @@ namespace ps2x::mtvu
                 {
                     return static_cast<uint32_t>(std::clamp(std::atoi(env), 1, 4));
                 }
-                return 2u;
+                return 4u;
             }();
             return s_max;
         }
@@ -83,7 +85,16 @@ namespace ps2x::mtvu
             Vif1Heap = 4,
             DrainArbiter = 5,
             LatchPresent = 6,
+            GsPrivWrite = 7,
         };
+
+        struct alignas(16) GsPrivWritePayload
+        {
+            uint64_t value = 0u;
+            uint32_t address = 0u;
+            uint32_t widthBytes = 0u;
+        };
+        static_assert(sizeof(GsPrivWritePayload) == 16u);
 
         struct alignas(16) CmdHeader
         {
@@ -180,6 +191,32 @@ namespace ps2x::mtvu
                 }
             }
 
+            bool enqueueGifPath3Segments(const DataSegment *segments, size_t segmentCount, uint32_t &totalBytesOut)
+            {
+                totalBytesOut = 0u;
+                if (!segments || segmentCount == 0u)
+                {
+                    return true;
+                }
+                uint64_t total64 = 0u;
+                for (size_t i = 0u; i < segmentCount; ++i)
+                {
+                    total64 += segments[i].size;
+                }
+                if (total64 > 0xFFFFFFFFull)
+                {
+                    return false;
+                }
+                const uint32_t totalBytes = static_cast<uint32_t>(total64);
+                totalBytesOut = totalBytes;
+                if (totalBytes < 16u)
+                {
+                    return true;
+                }
+                pushSegments(CmdOp::GifPath3Inline, CmdOp::GifPath3Heap, 0u, segments, segmentCount, totalBytes);
+                return true;
+            }
+
             void enqueueVif1(const uint8_t *data, uint32_t sizeBytes, uint32_t vu0Fbrst)
             {
                 if (!data || sizeBytes == 0u)
@@ -194,6 +231,39 @@ namespace ps2x::mtvu
                 {
                     pushHeap(CmdOp::Vif1Heap, vu0Fbrst, data, sizeBytes);
                 }
+            }
+
+            bool enqueueVif1Segments(const DataSegment *segments, size_t segmentCount, uint32_t vu0Fbrst)
+            {
+                if (!segments || segmentCount == 0u)
+                {
+                    return true;
+                }
+                uint64_t total64 = 0u;
+                for (size_t i = 0u; i < segmentCount; ++i)
+                {
+                    total64 += segments[i].size;
+                }
+                if (total64 > 0xFFFFFFFFull)
+                {
+                    return false;
+                }
+                const uint32_t totalBytes = static_cast<uint32_t>(total64);
+                if (totalBytes == 0u)
+                {
+                    return true;
+                }
+                pushSegments(CmdOp::Vif1Inline, CmdOp::Vif1Heap, vu0Fbrst, segments, segmentCount, totalBytes);
+                return true;
+            }
+
+            void enqueueGsPrivWrite(uint32_t address, uint64_t value, uint32_t widthBytes)
+            {
+                GsPrivWritePayload payload{};
+                payload.value = value;
+                payload.address = address;
+                payload.widthBytes = widthBytes;
+                pushInline(CmdOp::GsPrivWrite, 0u, reinterpret_cast<const uint8_t *>(&payload), sizeof(payload));
             }
 
             void enqueueDrainAndKick()
@@ -225,10 +295,21 @@ namespace ps2x::mtvu
                 }
                 if (!isIdle())
                 {
+                    const bool perfOn = isMtvuPerfEnabled();
+                    const auto t0 = perfOn ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
                     kickWorker();
                     std::unique_lock<std::mutex> lock(m_waitMutex);
                     m_idleCv.wait(lock, [this]()
                                   { return isIdle() || m_stop.load(std::memory_order_acquire); });
+                    if (perfOn)
+                    {
+                        const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                            std::chrono::steady_clock::now() - t0)
+                                            .count();
+                        if (us > 0)
+                            g_profMtvuWaitUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+                        g_profMtvuWaitCalls.fetch_add(1u, std::memory_order_relaxed);
+                    }
                 }
                 if (m_hasVpuStatUpdate.exchange(false, std::memory_order_acq_rel) && m_syncVpuStatFn)
                 {
@@ -349,6 +430,66 @@ namespace ps2x::mtvu
                 payload->bytes.assign(data, data + sizeBytes);
                 uint64_t ptrVal = reinterpret_cast<uint64_t>(payload);
                 pushInline(op, aux, reinterpret_cast<const uint8_t *>(&ptrVal), sizeof(ptrVal));
+            }
+
+            void pushSegments(CmdOp inlineOp,
+                              CmdOp heapOp,
+                              uint32_t aux,
+                              const DataSegment *segments,
+                              size_t segmentCount,
+                              uint32_t totalBytes)
+            {
+                if (totalBytes <= kInlineMax)
+                {
+                    const uint32_t alignedPayload = align16(totalBytes);
+                    const uint32_t recordBytes = static_cast<uint32_t>(sizeof(CmdHeader)) + alignedPayload;
+                    const uint32_t head = waitForSpace(recordBytes);
+                    if (m_stop.load(std::memory_order_acquire))
+                    {
+                        return;
+                    }
+
+                    CmdHeader hdr{};
+                    hdr.op = static_cast<uint8_t>(inlineOp);
+                    hdr.size = totalBytes;
+                    hdr.aux = aux;
+                    std::memcpy(m_ring + head, &hdr, sizeof(hdr));
+                    uint8_t *dstPtr = m_ring + head + sizeof(hdr);
+                    for (size_t i = 0u; i < segmentCount; ++i)
+                    {
+                        const DataSegment &seg = segments[i];
+#if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
+                        if (i + 1u < segmentCount && segments[i + 1u].data != nullptr)
+                            _mm_prefetch(reinterpret_cast<const char *>(segments[i + 1u].data), _MM_HINT_T0);
+#endif
+                        if (seg.size > 0u && seg.data != nullptr)
+                        {
+                            std::memcpy(dstPtr, seg.data, seg.size);
+                            dstPtr += seg.size;
+                        }
+                    }
+                    m_head.store(head + recordBytes, std::memory_order_release);
+                    return;
+                }
+
+                auto *payload = new HeapPayload();
+                payload->bytes.resize(totalBytes);
+                uint8_t *dstPtr = payload->bytes.data();
+                for (size_t i = 0u; i < segmentCount; ++i)
+                {
+                    const DataSegment &seg = segments[i];
+#if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
+                    if (i + 1u < segmentCount && segments[i + 1u].data != nullptr)
+                        _mm_prefetch(reinterpret_cast<const char *>(segments[i + 1u].data), _MM_HINT_T0);
+#endif
+                    if (seg.size > 0u && seg.data != nullptr)
+                    {
+                        std::memcpy(dstPtr, seg.data, seg.size);
+                        dstPtr += seg.size;
+                    }
+                }
+                uint64_t ptrVal = reinterpret_cast<uint64_t>(payload);
+                pushInline(heapOp, aux, reinterpret_cast<const uint8_t *>(&ptrVal), sizeof(ptrVal));
             }
 
             void workerMain()
@@ -562,6 +703,16 @@ namespace ps2x::mtvu
                         }
                         break;
                     }
+                    case CmdOp::GsPrivWrite:
+                    {
+                        GsPrivWritePayload pw{};
+                        std::memcpy(&pw, payload, sizeof(pw));
+                        if (pw.widthBytes == 8u)
+                            m_memory->write64(pw.address, pw.value);
+                        else
+                            m_memory->write32(pw.address, static_cast<uint32_t>(pw.value));
+                        break;
+                    }
                     case CmdOp::Wrap:
                         break;
                     }
@@ -720,6 +871,17 @@ namespace ps2x::mtvu
         return true;
     }
 
+    bool enqueueGifPath3Segments(PS2Memory *memory, const DataSegment *segments, size_t segmentCount)
+    {
+        MtvuWorker *w = findWorker(memory);
+        if (!w || w->isWorkerThread())
+        {
+            return false;
+        }
+        uint32_t totalBytes = 0u;
+        return w->enqueueGifPath3Segments(segments, segmentCount, totalBytes);
+    }
+
     bool enqueueVif1(PS2Memory *memory, const uint8_t *data, uint32_t sizeBytes, uint32_t vu0Fbrst)
     {
         MtvuWorker *w = findWorker(memory);
@@ -728,6 +890,27 @@ namespace ps2x::mtvu
             return false;
         }
         w->enqueueVif1(data, sizeBytes, vu0Fbrst);
+        return true;
+    }
+
+    bool enqueueVif1Segments(PS2Memory *memory, const DataSegment *segments, size_t segmentCount, uint32_t vu0Fbrst)
+    {
+        MtvuWorker *w = findWorker(memory);
+        if (!w || w->isWorkerThread())
+        {
+            return false;
+        }
+        return w->enqueueVif1Segments(segments, segmentCount, vu0Fbrst);
+    }
+
+    bool enqueueGsPrivWrite(PS2Memory *memory, uint32_t address, uint64_t value, uint32_t widthBytes)
+    {
+        MtvuWorker *w = findWorker(memory);
+        if (!w || w->isWorkerThread())
+        {
+            return false;
+        }
+        w->enqueueGsPrivWrite(address, value, widthBytes);
         return true;
     }
 

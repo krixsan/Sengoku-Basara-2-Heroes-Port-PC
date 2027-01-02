@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -320,11 +321,207 @@ namespace ps2x::audio
         };
         constexpr size_t kFadeInFrames = 192u; // 4 ms anti-click ramp
         constexpr size_t kMaxPullChunk = 4096u;
+        constexpr size_t kWsolaOverlap = 256u;     // 5.33 ms Hann crossfade
+        constexpr size_t kWsolaHopOut = 512u;      // 10.67 ms output grain step
+        constexpr size_t kWsolaGrain = kWsolaHopOut + kWsolaOverlap;
+        constexpr size_t kWsolaSearch = 160u;      // +-3.33 ms phase-alignment search
+        constexpr size_t kWsolaHistoryKeep = 256u; // retained behind fifoRead for backward search
+        constexpr size_t kWsolaMinInput = kWsolaSearch + kWsolaGrain;
 
+        struct Wsola_Stretcher
+        {
+            enum : size_t
+            {
+                OVERLAP = kWsolaOverlap,
+                HOP_OUT = kWsolaHopOut,
+                GRAIN = kWsolaGrain,
+                SEARCH = kWsolaSearch,
+                MIN_INPUT = kWsolaMinInput,
+            };
+
+            float hann[OVERLAP]{};
+            float overlap_tail[OVERLAP * 2u]{};
+            bool has_overlap = false;
+            double hop_carry = 0.0;
+            std::vector<int16_t> synth;
+            size_t synth_read = 0u;
+
+            Wsola_Stretcher()
+            {
+                constexpr double kPi = 3.14159265358979323846;
+                for (size_t i = 0u; i < OVERLAP; ++i)
+                {
+                    const double phase = kPi * (static_cast<double>(i) + 0.5) / static_cast<double>(OVERLAP);
+                    hann[i] = static_cast<float>(0.5 * (1.0 - std::cos(phase)));
+                }
+                synth.reserve(HOP_OUT * 8u);
+            }
+
+            void reset()
+            {
+                has_overlap = false;
+                hop_carry = 0.0;
+                synth.clear();
+                synth_read = 0u;
+            }
+
+            size_t queued_frames() const
+            {
+                const size_t total = synth.size() / 2u;
+                return total > synth_read ? (total - synth_read) : 0u;
+            }
+
+            void compact_synth()
+            {
+                if (synth_read == 0u)
+                    return;
+                const size_t total = synth.size() / 2u;
+                if (synth_read >= total)
+                {
+                    synth.clear();
+                    synth_read = 0u;
+                    return;
+                }
+                if (synth_read >= 2048u)
+                {
+                    const size_t rem_samples = synth.size() - synth_read * 2u;
+                    std::memmove(synth.data(), synth.data() + synth_read * 2u, rem_samples * sizeof(int16_t));
+                    synth.resize(rem_samples);
+                    synth_read = 0u;
+                }
+            }
+
+            void synthesize_grain(const std::vector<int16_t> &fifo_buf, size_t &fifo_pos, double tempo)
+            {
+                const size_t total_frames = fifo_buf.size() / 2u;
+                if (total_frames <= fifo_pos || (total_frames - fifo_pos) < MIN_INPUT)
+                    return;
+
+                const bool passthrough = (tempo >= 0.997 && tempo <= 1.003);
+                size_t cand_start = fifo_pos;
+
+                if (has_overlap && !passthrough)
+                {
+                    const size_t search_lim = SEARCH;
+                    const int min_delta = -static_cast<int>(std::min<size_t>(fifo_pos, search_lim));
+                    const int max_delta = static_cast<int>(std::min<size_t>(total_frames - fifo_pos - GRAIN, search_lim));
+
+                    float ref_mono[OVERLAP / 4u];
+                    float ref_energy = 0.0f;
+                    for (size_t i = 0u; i < OVERLAP / 4u; ++i)
+                    {
+                        const size_t idx = i * 4u;
+                        const float m = 0.5f * (overlap_tail[idx * 2u + 0u] + overlap_tail[idx * 2u + 1u]);
+                        ref_mono[i] = m;
+                        ref_energy += m * m;
+                    }
+
+                    if (ref_energy > 1e-2f && min_delta < max_delta)
+                    {
+                        int best_coarse = 0;
+                        float best_coarse_score = -1e30f;
+                        for (int d = min_delta; d <= max_delta; d += 4)
+                        {
+                            const size_t base = static_cast<size_t>(static_cast<ptrdiff_t>(fifo_pos) + d);
+                            const int16_t *p = fifo_buf.data() + base * 2u;
+                            float corr = 0.0f;
+                            float cand_e = 1.0f;
+                            for (size_t i = 0u; i < OVERLAP / 4u; ++i)
+                            {
+                                const size_t off = i * 8u;
+                                const float cm = 0.5f * (static_cast<float>(p[off]) + static_cast<float>(p[off + 1u]));
+                                corr += ref_mono[i] * cm;
+                                cand_e += cm * cm;
+                            }
+                            const float score = corr / std::sqrt(cand_e);
+                            if (score > best_coarse_score)
+                            {
+                                best_coarse_score = score;
+                                best_coarse = d;
+                            }
+                        }
+
+                        const int fine_lo = std::max(min_delta, best_coarse - 4);
+                        const int fine_hi = std::min(max_delta, best_coarse + 4);
+                        int best_delta = best_coarse;
+                        float best_fine_score = -1e30f;
+                        for (int d = fine_lo; d <= fine_hi; ++d)
+                        {
+                            const size_t base = static_cast<size_t>(static_cast<ptrdiff_t>(fifo_pos) + d);
+                            const int16_t *p = fifo_buf.data() + base * 2u;
+                            float corr = 0.0f;
+                            float cand_e = 1.0f;
+                            for (size_t i = 0u; i < OVERLAP; i += 2u)
+                            {
+                                const float rm = 0.5f * (overlap_tail[i * 2u + 0u] + overlap_tail[i * 2u + 1u]);
+                                const float cm = 0.5f * (static_cast<float>(p[i * 2u + 0u]) + static_cast<float>(p[i * 2u + 1u]));
+                                corr += rm * cm;
+                                cand_e += cm * cm;
+                            }
+                            const float score = corr / std::sqrt(cand_e);
+                            if (score > best_fine_score)
+                            {
+                                best_fine_score = score;
+                                best_delta = d;
+                            }
+                        }
+                        cand_start = static_cast<size_t>(static_cast<ptrdiff_t>(fifo_pos) + best_delta);
+                    }
+                }
+
+                const int16_t *cand = fifo_buf.data() + cand_start * 2u;
+                compact_synth();
+                const size_t write_base = synth.size();
+                synth.resize(write_base + HOP_OUT * 2u);
+                int16_t *dst = synth.data() + write_base;
+
+                if (has_overlap)
+                {
+                    for (size_t i = 0u; i < OVERLAP; ++i)
+                    {
+                        const float w = hann[i];
+                        const float inv = 1.0f - w;
+                        const float l = overlap_tail[i * 2u + 0u] * inv + static_cast<float>(cand[i * 2u + 0u]) * w;
+                        const float r = overlap_tail[i * 2u + 1u] * inv + static_cast<float>(cand[i * 2u + 1u]) * w;
+                        dst[i * 2u + 0u] = static_cast<int16_t>(std::clamp(l, -32767.0f, 32767.0f));
+                        dst[i * 2u + 1u] = static_cast<int16_t>(std::clamp(r, -32767.0f, 32767.0f));
+                    }
+                }
+                else
+                {
+                    std::memcpy(dst, cand, OVERLAP * 2u * sizeof(int16_t));
+                }
+
+                std::memcpy(dst + OVERLAP * 2u,
+                            cand + OVERLAP * 2u,
+                            (HOP_OUT - OVERLAP) * 2u * sizeof(int16_t));
+
+                const int16_t *tail_src = cand + HOP_OUT * 2u;
+                for (size_t i = 0u; i < OVERLAP; ++i)
+                {
+                    overlap_tail[i * 2u + 0u] = static_cast<float>(tail_src[i * 2u + 0u]);
+                    overlap_tail[i * 2u + 1u] = static_cast<float>(tail_src[i * 2u + 1u]);
+                }
+                has_overlap = true;
+
+                if (passthrough)
+                {
+                    fifo_pos += HOP_OUT;
+                    hop_carry = 0.0;
+                }
+                else
+                {
+                    const double adv = static_cast<double>(HOP_OUT) * tempo + hop_carry;
+                    const size_t step_in = static_cast<size_t>(std::max(1.0, std::floor(adv)));
+                    hop_carry = adv - static_cast<double>(step_in);
+                    fifo_pos += step_in;
+                }
+            }
+        };
+
+        Wsola_Stretcher wsola;
         bool primed = false;
-        double fillAvg = static_cast<double>(kTargetFrames);
-        double integralErr = 0.0;
-        double frac = 0.0;
+        double tempoAvg = 1.0;
         size_t fadeInLeft = 0u;
         float lastL = 0.0f;
         float lastR = 0.0f;
@@ -337,18 +534,25 @@ namespace ps2x::audio
         {
             if (fifoRead == 0u)
                 return;
-            if (fifoRead * 2u >= fifo.size())
+            const size_t totalFrames = fifo.size() / 2u;
+            if (fifoRead >= totalFrames)
             {
-                fifo.clear();
-                fifoRead = 0u;
+                if (totalFrames > kWsolaHistoryKeep)
+                {
+                    const size_t keepStart = totalFrames - kWsolaHistoryKeep;
+                    std::memmove(fifo.data(), fifo.data() + keepStart * 2u, kWsolaHistoryKeep * 2u * sizeof(int16_t));
+                    fifo.resize(kWsolaHistoryKeep * 2u);
+                    fifoRead = kWsolaHistoryKeep;
+                }
                 return;
             }
-            if (fifoRead >= 4096u)
+            if (fifoRead >= 4096u + kWsolaHistoryKeep)
             {
-                const size_t rem = fifo.size() - fifoRead * 2u;
-                std::memmove(fifo.data(), fifo.data() + fifoRead * 2u, rem * sizeof(int16_t));
+                const size_t drop = fifoRead - kWsolaHistoryKeep;
+                const size_t rem = fifo.size() - drop * 2u;
+                std::memmove(fifo.data(), fifo.data() + drop * 2u, rem * sizeof(int16_t));
                 fifo.resize(rem);
-                fifoRead = 0u;
+                fifoRead = kWsolaHistoryKeep;
             }
         };
 
@@ -446,11 +650,8 @@ namespace ps2x::audio
                 if (buffered >= primeThreshold)
                 {
                     primed = true;
-                    // Start smoothed fill at kTargetFrames so playback begins at natural 1.000x tempo
-                    // instead of pitch-bending while climbing from primeThreshold to kTargetFrames.
-                    fillAvg = static_cast<double>(kTargetFrames);
-                    integralErr = 0.0;
-                    frac = 0.0;
+                    tempoAvg = 1.0;
+                    wsola.reset();
                     fadeInLeft = kFadeInFrames;
                     consecutiveUnderruns = 0u;
                 }
@@ -483,55 +684,92 @@ namespace ps2x::audio
                 fifoRead += dropFrames;
                 compactFifo();
                 buffered = fifoFrames();
-                fillAvg = static_cast<double>(kTargetFrames);
-                integralErr = 0.0;
-                frac = 0.0;
+                tempoAvg = 1.0;
+                wsola.reset();
                 fadeInLeft = kFadeInFrames;
                 statTrimmedFrames += dropFrames;
             }
 
-            // Exponentially smoothed fill level + critically-damped PI rate control:
-            // keep dynamic resampling within +-1.5% ([0.985, 1.015]) during normal 60 FPS play.
-            // If a slower laptop APU dips below 60 FPS in crowds (buffer < 100 ms), gently allow
-            // downward slowdown down to -6% (0.94) to avoid hard underrun pops/crackling.
-            fillAvg += (static_cast<double>(buffered) - fillAvg) * 0.015;
-            const double err = (fillAvg - static_cast<double>(kTargetFrames)) / static_cast<double>(kTargetFrames);
-            const double dtSec = static_cast<double>(avail) / 48000.0;
-            if (buffered >= avail + 2u)
+            // Pitch-preserving WSOLA tempo control:
+            // - Deadzone [6400..11200] frames (~133..233 ms): bit-exact 1.000x passthrough (0 cents pitch shift).
+            // - Below 6400 frames during heavy battle FPS dips: smoothly time-stretch tempo down to 0.62x
+            //   using Hann-windowed waveform-aligned overlap-add, preserving exact musical pitch and preventing underruns.
+            // - Above 11200 frames during recovery: gently compress tempo up to 1.25x without chipmunk pitch-up.
+            constexpr size_t kLowZone = 6400u;
+            constexpr size_t kFloorZone = 1400u;
+            constexpr size_t kHighZone = 11200u;
+            double targetTempo = 1.0;
+            if (buffered < kLowZone)
             {
-                integralErr = std::clamp(integralErr + err * (0.0008 * dtSec), -0.008, 0.008);
+                const double norm = (buffered > kFloorZone)
+                                        ? static_cast<double>(buffered - kFloorZone) / static_cast<double>(kLowZone - kFloorZone)
+                                        : 0.0;
+                targetTempo = 0.62 + 0.38 * norm;
             }
-            const double lowFactor = (buffered < 4800u)
-                                         ? static_cast<double>(4800u - buffered) / 4800.0
-                                         : 0.0;
-            const double minAdj = -0.015 - 0.045 * lowFactor;
-            const double adj = std::clamp(err * 0.015 + integralErr - 0.045 * lowFactor, minAdj, 0.015);
-            const double step = 1.0 + adj;
+            else if (buffered > kHighZone)
+            {
+                const double norm = std::min(1.0, static_cast<double>(buffered - kHighZone) / 3200.0);
+                targetTempo = 1.0 + 0.25 * norm;
+            }
+            tempoAvg += (targetTempo - tempoAvg) * 0.08;
+            const double step = (std::fabs(tempoAvg - 1.0) < 0.003 && buffered >= kLowZone && buffered <= kHighZone)
+                                    ? 1.0
+                                    : std::clamp(tempoAvg, 0.62, 1.25);
             statMinStep = std::min(statMinStep, step);
             statMaxStep = std::max(statMaxStep, step);
 
-            const float masterVol = g_masterVolume.load(std::memory_order_relaxed);
-            UINT32 produced = 0;
-            for (; produced < avail; ++produced)
+            while (wsola.queued_frames() < avail && fifoFrames() >= kWsolaMinInput)
             {
-                if (buffered < 2u)
-                    break;
-                const size_t idxA = fifoRead;
-                const size_t idxB = fifoRead + 1u;
-                const float t = static_cast<float>(frac);
-                const float aL = static_cast<float>(fifo[idxA * 2u + 0u]);
-                const float aR = static_cast<float>(fifo[idxA * 2u + 1u]);
-                const float bL = static_cast<float>(fifo[idxB * 2u + 0u]);
-                const float bR = static_cast<float>(fifo[idxB * 2u + 1u]);
-                out[produced * 2u + 0u] = static_cast<int16_t>((aL + (bL - aL) * t) * masterVol);
-                out[produced * 2u + 1u] = static_cast<int16_t>((aR + (bR - aR) * t) * masterVol);
-                frac += step;
-                while (frac >= 1.0)
+                wsola.synthesize_grain(fifo, fifoRead, step);
+            }
+            buffered = fifoFrames();
+
+            const float masterVol = g_masterVolume.load(std::memory_order_relaxed);
+            const bool applyVol = masterVol < 0.999f;
+            UINT32 produced = 0u;
+            const size_t synthAvail = wsola.queued_frames();
+            const size_t takeSynth = std::min<size_t>(avail, synthAvail);
+            if (takeSynth > 0u)
+            {
+                const int16_t *src = wsola.synth.data() + wsola.synth_read * 2u;
+                if (applyVol)
                 {
-                    frac -= 1.0;
-                    ++fifoRead;
-                    --buffered;
+                    for (size_t i = 0u; i < takeSynth; ++i)
+                    {
+                        out[i * 2u + 0u] = static_cast<int16_t>(static_cast<float>(src[i * 2u + 0u]) * masterVol);
+                        out[i * 2u + 1u] = static_cast<int16_t>(static_cast<float>(src[i * 2u + 1u]) * masterVol);
+                    }
                 }
+                else
+                {
+                    std::memcpy(out, src, takeSynth * 2u * sizeof(int16_t));
+                }
+                wsola.synth_read += takeSynth;
+                wsola.compact_synth();
+                produced = static_cast<UINT32>(takeSynth);
+            }
+            // Fallback drain if a sudden stall dropped FIFO below one WSOLA grain window.
+            if (produced < avail && buffered > 0u)
+            {
+                wsola.has_overlap = false;
+                const size_t takeRaw = std::min<size_t>(avail - produced, buffered);
+                const int16_t *src = fifo.data() + fifoRead * 2u;
+                int16_t *dst = out + produced * 2u;
+                if (applyVol)
+                {
+                    for (size_t i = 0u; i < takeRaw; ++i)
+                    {
+                        dst[i * 2u + 0u] = static_cast<int16_t>(static_cast<float>(src[i * 2u + 0u]) * masterVol);
+                        dst[i * 2u + 1u] = static_cast<int16_t>(static_cast<float>(src[i * 2u + 1u]) * masterVol);
+                    }
+                }
+                else
+                {
+                    std::memcpy(dst, src, takeRaw * 2u * sizeof(int16_t));
+                }
+                fifoRead += takeRaw;
+                buffered -= takeRaw;
+                produced += static_cast<UINT32>(takeRaw);
             }
 
             if (produced > 0u)
@@ -576,8 +814,7 @@ namespace ps2x::audio
                     bugWinUnderrun = 0;
                     bugWinStart = std::chrono::steady_clock::now();
                 }
-                // zzz-100 pattern: reset fractional resample phase on stream discontinuity/underrun
-                frac = 0.0;
+                wsola.reset();
                 const UINT32 rampLen = static_cast<UINT32>(std::min<size_t>(missing, 32u));
                 for (UINT32 i = 0u; i < rampLen; ++i)
                 {
@@ -593,9 +830,7 @@ namespace ps2x::audio
                 lastL = 0.0f;
                 lastR = 0.0f;
                 ++consecutiveUnderruns;
-                // Wait for linear-interpolation lookahead exhaustion (buffered <= 2) as well as empty FIFO:
-                // otherwise 1 stranded sample locks primed=true and causes 100 Hz stutter buzzing.
-                if ((buffered <= 2u && (missing >= 64u || consecutiveUnderruns >= 2u)) || missing >= 480u)
+                if ((buffered == 0u && (missing >= 64u || consecutiveUnderruns >= 2u)) || missing >= 480u)
                 {
                     primed = false;
                     activePrimeTargetFull = false;

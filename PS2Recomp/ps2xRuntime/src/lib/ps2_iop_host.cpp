@@ -1315,7 +1315,11 @@ bool PS2IopHostAdapter::writeGuest(uint32_t address, const void *source, size_t 
         op.address = address;
         op.size = size;
         op.data.assign(static_cast<const uint8_t *>(source), static_cast<const uint8_t *>(source) + size);
-        m_deferred.push_back(std::move(op));
+        {
+            std::lock_guard<std::mutex> lock(m_deferredMutex);
+            m_deferred.push_back(std::move(op));
+            m_hasDeferred.store(true, std::memory_order_release);
+        }
         return true;
     }
     if (size != 0)
@@ -1340,7 +1344,11 @@ bool PS2IopHostAdapter::zeroGuest(uint32_t address, size_t size)
         op.kind = DeferredOp::Zero;
         op.address = address;
         op.size = size;
-        m_deferred.push_back(std::move(op));
+        {
+            std::lock_guard<std::mutex> lock(m_deferredMutex);
+            m_deferred.push_back(std::move(op));
+            m_hasDeferred.store(true, std::memory_order_release);
+        }
         return true;
     }
     if (size != 0)
@@ -1795,7 +1803,11 @@ bool PS2IopHostAdapter::sendSifCommand(uint32_t commandId,
         op.size = packetSize;
         if (packet && packetSize != 0u)
             op.data.assign(static_cast<const uint8_t *>(packet), static_cast<const uint8_t *>(packet) + packetSize);
-        m_deferred.push_back(std::move(op));
+        {
+            std::lock_guard<std::mutex> lock(m_deferredMutex);
+            m_deferred.push_back(std::move(op));
+            m_hasDeferred.store(true, std::memory_order_release);
+        }
         return true;
     }
     uint8_t *const rdram = m_activeRdram
@@ -1810,10 +1822,19 @@ bool PS2IopHostAdapter::sendSifCommand(uint32_t commandId,
 
 void PS2IopHostAdapter::drainDeferred()
 {
-    if (m_deferred.empty())
+    if (!m_hasDeferred.load(std::memory_order_acquire))
         return;
     std::vector<DeferredOp> ops;
-    ops.swap(m_deferred);
+    {
+        std::lock_guard<std::mutex> lock(m_deferredMutex);
+        if (m_deferred.empty())
+        {
+            m_hasDeferred.store(false, std::memory_order_release);
+            return;
+        }
+        ops.swap(m_deferred);
+        m_hasDeferred.store(false, std::memory_order_release);
+    }
     for (const DeferredOp &op : ops)
     {
         switch (op.kind)
@@ -1855,10 +1876,12 @@ void PS2IopHostAdapter::workerMain()
     for (;;)
     {
         m_workerCv.wait(lock, [this]()
-                        { return m_workerPending || m_workerStop; });
-        if (!m_workerPending)
+                        { return m_queuedCycles > 0u || m_workerStop; });
+        if (m_workerStop)
             break;
-        const uint64_t cycles = m_workerCycles;
+        const uint64_t cycles = m_queuedCycles;
+        m_queuedCycles = 0u;
+        m_workerRunning = true;
         lock.unlock();
 
         if (stressUs != 0u)
@@ -1889,8 +1912,8 @@ void PS2IopHostAdapter::workerMain()
         }
 
         lock.lock();
-        m_workerPending = false;
-        m_workerBusy.store(false, std::memory_order_release);
+        m_workerRunning = false;
+        m_workerBusy.store(m_queuedCycles > 0u, std::memory_order_release);
         m_workerCv.notify_all();
     }
 }
@@ -1903,7 +1926,7 @@ void PS2IopHostAdapter::waitWorkerIdle()
         return;
     std::unique_lock<std::mutex> lock(m_workerMutex);
     m_workerCv.wait(lock, [this]()
-                    { return !m_workerPending; });
+                    { return (!m_workerRunning && m_queuedCycles == 0u) || m_workerStop; });
     m_workerBusy.store(false, std::memory_order_release);
 }
 
@@ -1941,17 +1964,27 @@ void PS2IopHostAdapter::enqueueOrRunSlice(uint64_t eeCycles, const std::function
     }
     if (m_workerEnabled)
     {
-        waitWorkerIdle();
-        drainDeferred();
         if (eeCycles == 0u)
-            return;
         {
-            std::lock_guard<std::mutex> lock(m_workerMutex);
-            m_workerCycles = eeCycles;
-            m_workerPending = true;
+            waitWorkerIdle();
+            drainDeferred();
+            return;
+        }
+        // Accumulate up to ~1 frame of IOP cycles asynchronously so EE never stalls on 1.77 ms
+        // debt flushes during SPU2/reverb spikes; real SIF/RPC/MC barriers still call waitWorkerIdle().
+        constexpr uint64_t kMaxQueuedEeCycles = 4915200ull;
+        {
+            std::unique_lock<std::mutex> lock(m_workerMutex);
+            if (m_queuedCycles >= kMaxQueuedEeCycles && !m_workerStop)
+            {
+                m_workerCv.wait(lock, [this]()
+                                { return m_queuedCycles < kMaxQueuedEeCycles || m_workerStop; });
+            }
+            m_queuedCycles += eeCycles;
             m_workerBusy.store(true, std::memory_order_release);
         }
         m_workerCv.notify_one();
+        drainDeferred();
         return;
     }
     if (eeCycles == 0u)

@@ -1,8 +1,13 @@
 // Based on Blackline Interactive implementation
 #include "runtime/ps2_memory.h"
 #include <atomic>
+#include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <smmintrin.h>
+
+extern std::atomic<uint64_t> g_profVif1SlowUnpacks;
+extern std::atomic<uint64_t> g_profVif1DirectUs;
 
 enum VIFCmd : uint8_t
 {
@@ -154,7 +159,7 @@ namespace
         return v;
     }
 
-    template <unsigned VN, unsigned VL, bool ZX>
+    template <unsigned VN, unsigned VL, bool ZX, unsigned MODE>
     inline __m128i unpackVector(const uint8_t *src, const uint8_t *dest)
     {
         if constexpr (VN == 0u)
@@ -188,9 +193,7 @@ namespace
             else
                 v = ZX ? _mm_cvtepu8_epi32(raw) : _mm_cvtepi8_epi32(raw);
 
-            if constexpr (VN == 1u)
-                v = _mm_insert_epi32(v, _mm_extract_epi32(v, 0), 2), v = _mm_insert_epi32(v, _mm_extract_epi32(v, 1), 3);
-            if constexpr (VN == 2u)
+            if constexpr (VN == 2u && MODE != 0u)
                 v = _mm_insert_epi32(v, static_cast<int>(load32(dest + 12u)), 3);
             return v;
         }
@@ -200,9 +203,62 @@ namespace
     void unpackLoop(uint8_t *vuData, const uint8_t *src, uint32_t count, uint32_t vuAddr, uint32_t cl, uint32_t wl,
                     uint32_t row[4])
     {
+        if (count == 0u)
+            return;
+        if constexpr (VN == 3u && VL == 0u && MODE == 0u)
+        {
+            if (cl == wl && vuAddr + count <= 1024u)
+            {
+                std::memcpy(vuData + vuAddr * 16u, src, static_cast<size_t>(count) * 16u);
+                return;
+            }
+        }
         constexpr bool useRow = (MODE == 1u || MODE == 2u);
         constexpr uint32_t bytesPerVector = (VN + 1u) * (VL == 0u ? 4u : VL == 1u ? 2u : 1u);
         __m128i r = useRow ? _mm_loadu_si128(reinterpret_cast<const __m128i *>(row)) : _mm_setzero_si128();
+
+        const auto storeVec = [&](uint8_t *dest, __m128i v)
+        {
+            if constexpr (VN == 1u && MODE == 0u)
+            {
+                _mm_storel_epi64(reinterpret_cast<__m128i *>(dest), v);
+            }
+            else if constexpr (VN == 2u && MODE == 0u)
+            {
+                _mm_storel_epi64(reinterpret_cast<__m128i *>(dest), v);
+                const uint32_t z = static_cast<uint32_t>(_mm_extract_epi32(v, 2));
+                std::memcpy(dest + 8u, &z, sizeof(z));
+            }
+            else
+            {
+                if constexpr (VN == 1u)
+                {
+                    const __m128i cur = _mm_loadu_si128(reinterpret_cast<const __m128i *>(dest));
+                    v = _mm_unpacklo_epi64(v, _mm_unpackhi_epi64(cur, cur));
+                }
+                if constexpr (MODE == 1u)
+                    v = _mm_add_epi32(v, r);
+                else if constexpr (MODE == 2u)
+                    r = v = _mm_add_epi32(v, r);
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(dest), v);
+            }
+        };
+
+        const bool constStride = (cl == wl) || (wl == 1u);
+        const uint32_t strideVec = (cl == wl) ? 1u : cl;
+        if (constStride && (vuAddr + (count - 1u) * strideVec) < 1024u)
+        {
+            uint8_t *dest = vuData + vuAddr * 16u;
+            const uint32_t strideBytes = strideVec * 16u;
+            for (uint32_t i = 0u; i < count; ++i, src += bytesPerVector, dest += strideBytes)
+            {
+                storeVec(dest, unpackVector<VN, VL, ZX, MODE>(src, dest));
+            }
+            if constexpr (MODE == 2u)
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(row), r);
+            return;
+        }
+
         uint32_t block = 0u, cyclePos = 0u;
         for (uint32_t i = 0; i < count; ++i, src += bytesPerVector)
         {
@@ -212,18 +268,7 @@ namespace
                 cyclePos = 0u;
                 ++block;
             }
-            __m128i v = unpackVector<VN, VL, ZX>(src, dest);
-            if constexpr (VN == 1u)
-            {
-                // Preserve general loop: V2 copies X,Y into lanes 0,1 and preserves lanes 2,3 from dest.
-                const __m128i cur = _mm_loadu_si128(reinterpret_cast<const __m128i *>(dest));
-                v = _mm_unpacklo_epi64(v, _mm_unpackhi_epi64(cur, cur));
-            }
-            if constexpr (MODE == 1u)
-                v = _mm_add_epi32(v, r);
-            else if constexpr (MODE == 2u)
-                r = v = _mm_add_epi32(v, r);
-            _mm_storeu_si128(reinterpret_cast<__m128i *>(dest), v);
+            storeVec(dest, unpackVector<VN, VL, ZX, MODE>(src, dest));
         }
         if constexpr (MODE == 2u)
             _mm_storeu_si128(reinterpret_cast<__m128i *>(row), r);
@@ -702,6 +747,12 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
 
             if (qwCount > 0)
             {
+                static const bool s_vif1Perf = []()
+                {
+                    const char *env = std::getenv("BASARA_PERF");
+                    return env != nullptr && env[0] != '\0' && env[0] != '0';
+                }();
+                const auto dirT0 = s_vif1Perf ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
                 const bool directHl = (opcode == VIF_DIRECTHL);
                 submitGifPacket(GifPathId::Path2, data + pos, qwCount * 16, true, directHl);
 
@@ -710,6 +761,14 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
                 {
                     m_vif1PendingPath2ImageQwc = pendingImageQw;
                     m_vif1PendingPath2DirectHl = directHl;
+                }
+                if (s_vif1Perf)
+                {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                        std::chrono::steady_clock::now() - dirT0)
+                                        .count();
+                    if (us > 0)
+                        g_profVif1DirectUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
                 }
             }
 
@@ -783,6 +842,13 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
             }
             else if (m_vu1Data && totalBytes > 0 && pos + totalBytes <= sizeBytes)
             {
+                static const bool s_vif1Perf = []()
+                {
+                    const char *env = std::getenv("BASARA_PERF");
+                    return env != nullptr && env[0] != '\0' && env[0] != '0';
+                }();
+                if (s_vif1Perf)
+                    g_profVif1SlowUnpacks.fetch_add(1u, std::memory_order_relaxed);
                 const uint8_t *srcBase = data + pos;
                 uint32_t srcIndex = 0u;
                 for (uint32_t writeIndex = 0; writeIndex < writeVectorCount; ++writeIndex)

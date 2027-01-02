@@ -75,6 +75,8 @@ namespace vu1x
     {
         static const bool fast = []
         {
+            if (const char *ex = std::getenv("BASARA_VU1_EXACT"); ex && ex[0] == '1')
+                return false;
             if (const char *bv = std::getenv("BASARA_VU1_FAST"); bv && bv[0])
                 return bv[0] != '0';
             if (const char *v = std::getenv("GOW_VU1_FAST"); v && v[0])
@@ -482,6 +484,7 @@ namespace vu1x
         uint64_t key = 0;
         std::vector<uint32_t> words;
         bool speculative = false, replaced = false;
+        bool trackMac = true, fastClip = false;
     };
 
     // ------------------------------------------------------------------------------------------------- helpers
@@ -840,12 +843,15 @@ namespace vu1x
     // gen_block(): false = unsupported shape (the exact engine runs the block, as with vu1n_gen.py's None)
     // entry: VF lanes assumed to hold no Inf/NaN bits on entry (vu1n_gen.py's `entry`); the ones the code relies on become
     // b.lanes.req, checked by the runtime before every run of the block (runNative / chain)
-    bool translate(uint32_t pc0, const uint32_t *words, uint32_t n, Block &b, L128 entry, uint32_t codeSize = 16384u)
+    bool translate(uint32_t pc0, const uint32_t *words, uint32_t n, Block &b, L128 entry, uint32_t codeSize = 16384u,
+                   bool trackMac = true, bool fastClip = false)
     {
         if (n == 0u || n > 64u)
             return false;
         b.codeSize = codeSize ? codeSize : 16384u;
         b.codeMask = b.codeSize - 1u;
+        b.trackMac = trackMac;
+        b.fastClip = fastClip;
         std::vector<uint32_t> L(n), U(n);
         for (uint32_t i = 0; i < n; ++i)
             L[i] = words[i * 2], U[i] = words[i * 2 + 1];
@@ -1027,7 +1033,7 @@ namespace vu1x
                         return true;
                     Imm &x = t.add(hFlagOp, IN_FLAG); basic(x); x.op = static_cast<uint8_t>(op); x.imm = static_cast<int32_t>(l & 0xFFFFFFu);
                     x.flag = flagSrc(i, clipW, true);
-                    if (x.flag.farJ < 0) b.readsEntry = true;
+                    if (x.flag.farJ < 0 && !fastClip) b.readsEntry = true;
                     return true;
                 }
                 case 0x11: { Imm &x = t.add(hFlagOp, IN_FLAG); basic(x); x.op = 0x11; x.imm = static_cast<int32_t>(l & 0xFFFFFFu); return true; }
@@ -1145,6 +1151,10 @@ namespace vu1x
         std::vector<uint32_t> olderM, olderC;
         for (int pass = 0; pass < 2; ++pass)
         {
+            if (pass == 0 && !trackMac)
+                continue;
+            if (pass == 1 && fastClip)
+                continue;
             const std::vector<uint32_t> &writers = pass ? clipW : macW;
             std::vector<uint32_t> w;
             for (uint32_t j : writers)
@@ -1163,7 +1173,7 @@ namespace vu1x
         b.hasTail = !olderM.empty() || !olderC.empty();
         if (olderM.size() > 3u || olderC.size() > 3u)
             return false;
-        if (!macW.empty())
+        if (trackMac && !macW.empty())
         {
             Imm &x = t.add(hPushMacEnd, IN_PUSHMAC);
             x.j = static_cast<uint8_t>(macW.back()), x.m = static_cast<uint8_t>(kRev4[(U[macW.back()] >> 21) & 0xFu]), x.hasTail = b.hasTail;
@@ -1445,12 +1455,31 @@ namespace vu1x
             const char *v = std::getenv("GOW_VU1X_AVX");
             if (v && v[0] == '0')
                 return false;
-#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(_MSC_VER)
             int r[4];
             __cpuid(r, 1);
             return (r[2] & (1 << 28)) && (r[2] & (1 << 27)) && (_xgetbv(0) & 6u) == 6u;
 #else
             return __builtin_cpu_supports("avx") != 0;
+#endif
+        }();
+        return on;
+    }
+
+    bool fmaEnabled()
+    {
+        static const bool on = [] {
+            if (!avxEnabled())
+                return false;
+            const char *v = std::getenv("GOW_VU1X_FMA");
+            if (v && v[0] == '0')
+                return false;
+#if defined(_MSC_VER)
+            int r[4];
+            __cpuid(r, 1);
+            return (r[2] & (1 << 12)) != 0;
+#else
+            return __builtin_cpu_supports("fma") != 0;
 #endif
         }();
         return on;
@@ -1562,6 +1591,9 @@ namespace vu1x
         void vcmppsM(int d, int s1, const Mem &mm, uint8_t pred) { vm(0, {0x0F, 0xC2}, d, s1, mm); a.b(pred); }
         void vbroadcastssM(int x, const Mem &mm) { vm(0x66, {0x0F, 0x38, 0x18}, x, 0, mm); }
         void vshufps(int d, int s1, int s2, uint8_t imm) { vr(0, {0x0F, 0xC6}, d, s1, s2); a.b(imm); }
+        // FMA3 (VEX.128.66.0F38.W0): d = s1 * s2 + d (0xB8) / d = d - s1 * s2 (0xBC)
+        void vfmadd231ps(int d, int s1, int s2) { vr(0x66, {0x0F, 0x38, 0xB8}, d, s1, s2); }
+        void vfnmadd231ps(int d, int s1, int s2) { vr(0x66, {0x0F, 0x38, 0xBC}, d, s1, s2); }
         // integer
         void ld32(int reg, const Mem &mm) { m(0, false, {0x8B}, reg, mm); }
         void st32(const Mem &mm, int reg) { m(0, false, {0x89}, reg, mm); }
@@ -1727,6 +1759,8 @@ namespace vu1x
         size_t idx = 0;      // the statement being emitted
         uint32_t cached = 0; // VF registers whose nrm() value is in frame.nv
         int32_t fwd = -1;    // patch 79: the VF register whose last written value is still in xmm14
+        bool trackMac = true;
+        bool fastClip = false;
     };
     // patch 79: reads of the forwarded register come from xmm14 instead of the memory the store just wrote.
     void emitVfRead(Ctx &cx, int x, uint32_t r)
@@ -1842,11 +1876,21 @@ namespace vu1x
         switch (k.src)
         {
         case S_BC:
-            if (k.bNorm)
-                emitLoad(cx, XMM2, k.ft);
+            if (!k.bNorm && e.avx)
+            {
+                if (vfFwd() && cx.fwd == static_cast<int32_t>(k.ft))
+                    e.vshufps(XMM2, XMM14, XMM14, static_cast<uint8_t>(k.bc * 0x55u));
+                else
+                    e.vbroadcastssM(XMM2, vfM(k.ft, k.bc));
+            }
             else
-                emitVfRead(cx, XMM2, k.ft);
-            e.shufps(XMM2, XMM2, static_cast<uint8_t>(k.bc * 0x55u));
+            {
+                if (k.bNorm)
+                    emitLoad(cx, XMM2, k.ft);
+                else
+                    emitVfRead(cx, XMM2, k.ft);
+                e.shufps(XMM2, XMM2, static_cast<uint8_t>(k.bc * 0x55u));
+            }
             break;
         case S_Q:
         case S_I:
@@ -1865,19 +1909,59 @@ namespace vu1x
                 emitVfRead(cx, XMM2, k.ft);
             break;
         }
+        static const bool s_forceClamp = []()
+        {
+            const char *v = std::getenv("BASARA_VU1_FMAC_CLAMP");
+            return v && v[0] == '1';
+        }();
+        const bool doClamp = k.clamp && (!fastMode() || s_forceClamp);
+        const bool directAcc = fastMode() && k.store && k.toAcc && accReg() && k.m == 15u &&
+                               !doClamp && !(k.mac && (k.qNeed || k.macM));
         bool slow = false;
         size_t slowAt = 0;
         switch (k.op)
         {
-        case K_ADD: e.ps(0x58, XMM1, XMM2); break;
-        case K_SUB: e.ps(0x5C, XMM1, XMM2); break;
-        case K_MUL: e.ps(0x59, XMM1, XMM2); break;
-        case K_MAX: e.ps(0x5F, XMM1, XMM2); break;
-        case K_MINI: e.ps(0x5D, XMM1, XMM2); break;
+        case K_ADD:
+            if (directAcc && e.avx) { e.v3(0, 0x58, XMM15, XMM1, XMM2); return true; }
+            e.ps(0x58, XMM1, XMM2);
+            break;
+        case K_SUB:
+            if (directAcc && e.avx) { e.v3(0, 0x5C, XMM15, XMM1, XMM2); return true; }
+            e.ps(0x5C, XMM1, XMM2);
+            break;
+        case K_MUL:
+            if (directAcc && e.avx) { e.v3(0, 0x59, XMM15, XMM1, XMM2); return true; }
+            e.ps(0x59, XMM1, XMM2);
+            break;
+        case K_MAX:
+            if (directAcc && e.avx) { e.v3(0, 0x5F, XMM15, XMM1, XMM2); return true; }
+            e.ps(0x5F, XMM1, XMM2);
+            break;
+        case K_MINI:
+            if (directAcc && e.avx) { e.v3(0, 0x5D, XMM15, XMM1, XMM2); return true; }
+            e.ps(0x5D, XMM1, XMM2);
+            break;
         case K_MADD:
         case K_MSUB:
-            if (fastMode()) // patch 60: plain a * b +/- acc, no wide-evaluation overflow check (patch 51's fast semantics)
+            if (fastMode()) // patch 60 + Pass 6: plain a * b +/- acc, FMA3 in-place when available
             {
+                if (fmaEnabled())
+                {
+                    if (directAcc)
+                    {
+                        if (k.op == K_MADD) e.vfmadd231ps(XMM15, XMM1, XMM2);
+                        else e.vfnmadd231ps(XMM15, XMM1, XMM2);
+                        return true;
+                    }
+                    if (accReg())
+                        e.movaps(XMM5, XMM15);
+                    else
+                        e.movupsL(XMM5, stM(offsetof(VU1State, acc)));
+                    if (k.op == K_MADD) e.vfmadd231ps(XMM5, XMM1, XMM2);
+                    else e.vfnmadd231ps(XMM5, XMM1, XMM2);
+                    e.movaps(XMM1, XMM5);
+                    break;
+                }
                 e.ps(0x59, XMM1, XMM2);                               // p = a * b
                 if (accReg())                                         // patch 78: resident accumulator
                     e.movaps(XMM5, XMM15);
@@ -1920,7 +2004,7 @@ namespace vu1x
         }
         if (k.mac && k.qNeed)
             e.movupsS(frQ(k.i), XMM1);                                // q{i}: unclamped
-        if (k.clamp)
+        if (doClamp)
         {
             e.psM(0x5F, XMM1, cM(C_NFMAX));
             e.psM(0x5D, XMM1, cM(C_FMAX));
@@ -2035,7 +2119,7 @@ namespace vu1x
             e.st32i(frClip(k.i), imm24);
             return true;
         }
-        if (k.flag.farJ < 0)
+        if (k.flag.farJ < 0 && !(cx.fastClip && k.flag.isClip))
             return false;
         // eax = flagValue(): the newest near writer whose latency has passed at this pair's issue cycle, else the far one
         const auto src = [&](uint32_t j) { return k.flag.isClip ? frClip(j) : frMac(j); };
@@ -2054,7 +2138,13 @@ namespace vu1x
             done.push_back(a.jmp());
             a.patch(notYet, a.c.size());
         }
-        e.ld32(RAX, src(static_cast<uint32_t>(k.flag.farJ)));
+        if (k.flag.farJ >= 0)
+            e.ld32(RAX, src(static_cast<uint32_t>(k.flag.farJ)));
+        else
+        {
+            e.ld64(RCX, ctxM(offsetof(VU1NativeCtx, vu)));
+            e.ld32(RAX, {RCX, static_cast<int32_t>(cx.workingClipOff)});
+        }
         for (const size_t at : done)
             a.patch(at, a.c.size());
         const auto setVi = [&](uint32_t reg, uint8_t cc) {
@@ -2250,6 +2340,8 @@ namespace vu1x
             e.ld32(RAX, frClip(k.j));
             e.ld64(RCX, ctxM(offsetof(VU1NativeCtx, vu)));
             e.st32({RCX, static_cast<int32_t>(cx.workingClipOff)}, RAX);
+            if (cx.fastClip)
+                return;
         }
         e.ld64(RDX, ctxM(clip ? offsetof(VU1NativeCtx, clipRing) : offsetof(VU1NativeCtx, macRing)));
         e.ld32(RAX, {RDX, static_cast<int32_t>(offsetof(VU1FlagRing, next))});
@@ -2457,8 +2549,14 @@ namespace vu1x
     // Left to chainFn: entry-flag readers (they need prepareBlockTiming), blocks that start an FDIV/EFU operation
     // (scalarStart), self loops (chain()'s own fastSelf path), non-JIT successors (they need a normal call) and the
     // diagnostic modes (per-op statistics).
-    size_t emitBlockCodeEdge(Ctx &cx, uint64_t arenaLo, uint32_t arenaSpan)
+    size_t emitBlockCodeEdge(Ctx &cx, uint64_t arenaLo, uint32_t arenaSpan, size_t bodyStart, bool allowFastSelf)
     {
+        static const bool s_exactEnv = []()
+        {
+            const char *v = std::getenv("BASARA_VU1_EXACT");
+            return v && v[0] == '1';
+        }();
+        const bool fastEdge = fastMode() && !s_exactEnv && !cx.trackMac && cx.fastClip;
         const VU1NativeEdgeOffsets &o = VU1NativeAccess::edgeOffsets();
         Asm &a = cx.a;
         E &e = cx.e;
@@ -2472,13 +2570,95 @@ namespace vu1x
         const int32_t pcMaskImm = static_cast<int32_t>(cx.codeMask & ~7u);
         const int32_t slotMaskImm = static_cast<int32_t>((cx.codeMask & ~7u) << 4);
         // ---- checks: nothing is written before the last of them --------------------------------------------------
+        if (fastEdge)
+        {
+            e.ld64(R10, m(RBX, o.ctxVu));                                                      // R10 = vu
+            e.movzx8(RAX, m(RBX, o.ctxChain)); a.testEaxEax(); bail(CC_E);                     // n.chain
+            e.ld32(RAX, m(RBX, o.ctxDepth)); e.alu32i(7, RAX, static_cast<int32_t>(o.maxDepth)); bail(0x3);
+            e.movzx8(RAX, m(R10, o.vuStop)); a.testEaxEax(); bail(CC_NE);                      // stop requested
+            e.ld64(RCX, m(RBX, o.ctxSlot));                                                    // RCX = curSlot
+            e.ld64(RDX, m(RBX, o.ctxStart));                                                   // RDX = start
+            e.movzx16(RAX, m(RCX, o.slIdleEnd));
+            e.alu64(0x01, RDX, RAX);                                                           // RDX = end = start + idleEnd
+            e.ld64(RAX, m(RBX, o.ctxContext));                                                 // RAX = stepCtx
+            e.alu64M(0x3B, RDX, m(RAX, o.scBudgetEnd)); bail(0x3);                             // end >= budgetEnd
+            a.movRR32(R8, R13); e.alu32i(4, R8, pcMaskImm);                                    // R8 = pc = next & pcMask
+            e.alu32M(0x3B, R8, m(RBX, o.ctxPc));
+            if (allowFastSelf)
+            {
+                const size_t notSelf = a.jcc(CC_NE);
+                e.st64(m(R10, o.vuCycle), RDX);
+                e.st64(m(RBX, o.ctxStart), RDX);
+                e.movzx16(R8, m(RCX, o.slPairs));
+                e.ld64(RAX, m(RBX, o.ctxPairs)); e.alu64(0x01, RAX, R8); e.st64(m(RBX, o.ctxPairs), RAX);
+                e.inc64(m(RBX, o.ctxBlocks));
+                e.inc32(m(RBX, o.ctxDepth));
+                a.movRR32(RAX, R13); e.alu32i(4, RAX, codeMaskImm); e.st32(m(R14, o.statePc), RAX);
+                a.patch(a.jmp(), bodyStart);
+                a.patch(notSelf, a.c.size());
+            }
+            else
+            {
+                bail(CC_E);
+            }
+            a.movRR32(R9, R8); e.alu32i(0, R9, 8);                                             // R9 = pc + 8
+            e.alu32M(0x3B, R9, m(RAX, o.scCodeSize)); bail(0x7);                               // pc + 8 > codeSize
+            e.ld64(R11, m(R10, o.vuNative));                                                   // R11 = ns
+            a.lea(R9, R11, static_cast<int32_t>(o.nsSlots));
+            a.movRR32(RAX, R8); e.shl32(RAX, 4); e.alu32i(4, RAX, slotMaskImm);
+            e.alu64(0x01, R9, RAX);                                                            // R9 = &ns.slots[pc >> 3]
+            e.ld64(RAX, m(R9, o.slFn)); a.testRaxRax(); bail(CC_E);                            // sl.fn == nullptr (covers !sl.known)
+            a.movRR(R11, RAX); a.movRI64(R8, arenaLo); e.alu64(0x29, R11, R8);                 // fn - arenaLo
+            e.movi32(R8, arenaSpan); e.alu64(0x39, R11, R8); bail(0x3);                        // JIT code only
+            e.ld64(R11, m(R9, o.slTail)); e.alu64(0x85, R11, R11); bail(CC_NE);                // sl.tail != nullptr -> slow path
+            // ---- commit bookkeeping and tail-jump directly to successor body ----
+            e.st64(m(R10, o.vuCycle), RDX);
+            e.movzx16(R8, m(RCX, o.slPairs));
+            e.ld64(R11, m(RBX, o.ctxPairs)); e.alu64(0x01, R11, R8); e.st64(m(RBX, o.ctxPairs), R11);
+            e.inc64(m(RBX, o.ctxBlocks));
+            e.inc32(m(RBX, o.ctxDepth));
+            a.movRR32(R8, R13); e.alu32i(4, R8, codeMaskImm); e.st32(m(R14, o.statePc), R8);
+            e.ld64(R11, m(R9, o.slIdle)); e.st64(m(RBX, o.ctxCyc), R11);
+            e.st64(m(RBX, o.ctxStart), RDX);
+            e.st64(m(RBX, o.ctxSlot), R9);
+            a.movRR32(R8, R13); e.alu32i(4, R8, pcMaskImm); e.st32(m(RBX, o.ctxPc), R8);
+            e.add64i(RAX, static_cast<int32_t>(prologueSize()));
+            a.jmpR(RAX);
+            const size_t slowAt = a.c.size();
+            for (size_t at : slow)
+                a.patch(at, slowAt);
+            return slowAt;
+        }
         e.ld64(R10, m(RBX, o.ctxVu));                                                          // vu
         e.movzx8(RAX, m(RBX, o.ctxChain)); a.testEaxEax(); bail(CC_E);         // n.chain
         e.ld32(RAX, m(RBX, o.ctxDepth)); e.alu32i(7, RAX, static_cast<int32_t>(o.maxDepth));   // n.depth >= max
         bail(0x3);
         e.movzx8(RAX, m(R10, o.vuStop)); a.testEaxEax(); bail(CC_NE);          // stop requested
         a.movRR32(R8, R13); e.alu32i(4, R8, pcMaskImm);                                        // pc = next & pcMask
-        e.alu32M(0x3B, R8, m(RBX, o.ctxPc)); bail(CC_E);                       // same pc: fastSelf
+        e.alu32M(0x3B, R8, m(RBX, o.ctxPc));
+        if (allowFastSelf && fastEdge)
+        {
+            const size_t notSelf = a.jcc(CC_NE);
+            e.ld64(RAX, m(RBX, o.ctxSlot));
+            e.ld64(RDX, m(RBX, o.ctxStart));
+            e.movzx16(RCX, m(RAX, o.slIdleEnd));
+            e.alu64(0x01, RDX, RCX);                                                           // end = start + idleEnd
+            e.ld64(RCX, m(RBX, o.ctxContext));
+            e.alu64M(0x3B, RDX, m(RCX, o.scBudgetEnd)); bail(0x3);                             // end >= budgetEnd
+            e.st64(m(R10, o.vuCycle), RDX);
+            e.st64(m(RBX, o.ctxStart), RDX);
+            e.movzx16(R8, m(RAX, o.slPairs));
+            e.ld64(RCX, m(RBX, o.ctxPairs)); e.alu64(0x01, RCX, R8); e.st64(m(RBX, o.ctxPairs), RCX);
+            e.inc64(m(RBX, o.ctxBlocks));
+            e.inc32(m(RBX, o.ctxDepth));
+            a.movRR32(RAX, R13); e.alu32i(4, RAX, codeMaskImm); e.st32(m(R14, o.statePc), RAX);
+            a.patch(a.jmp(), bodyStart);
+            a.patch(notSelf, a.c.size());
+        }
+        else
+        {
+            bail(CC_E);                                                                        // same pc: fastSelf
+        }
         e.ld64(RAX, m(RBX, o.ctxContext));
         a.movRR32(RDX, R8); e.alu32i(0, RDX, 8);                                               // pc + 8
         e.alu32M(0x3B, RDX, m(RAX, o.scCodeSize)); bail(0x7);                  // past the micro memory
@@ -2524,34 +2704,41 @@ namespace vu1x
         e.ld64(RAX, m(RBX, o.ctxContext));
         e.alu64M(0x3B, RDX, m(RAX, o.scBudgetEnd)); bail(0x3);                 // end >= budgetEnd
         // ---- the history entry finishBlockTiming writes, then m_cycle --------------------------------------------
-        e.ld32(RAX, m(R11, o.nsHistNext));
-        e.imul64i(RAX, RAX, static_cast<int32_t>(o.histSize));
-        a.lea(RCX, R11, static_cast<int32_t>(o.nsHist));
-        e.alu64(0x01, RAX, RCX);                                                               // &hist[histNext]
-        e.ld64(RCX, m(RBX, o.ctxSlot));
-        e.ld64(R8, m(RCX, o.slBt)); e.st64(m(RAX, o.hBt), R8);
-        e.ld64(R8, m(RBX, o.ctxCyc)); e.st64(m(RAX, o.hCyc), R8);
-        e.ld32(R8, m(RBX, o.ctxCycId)); e.st32(m(RAX, o.hCycId), R8);
-        e.ld64(R8, m(RBX, o.ctxStart)); e.st64(m(RAX, o.hStart), R8);
-        e.st64(m(RAX, o.hEnd), RDX);
-        e.ld32(RAX, m(R11, o.nsHistNext)); e.alu32i(0, RAX, 1); e.alu32i(4, RAX, static_cast<int32_t>(o.histMask));
-        e.st32(m(R11, o.nsHistNext), RAX);
-        e.ld32(RAX, m(R11, o.nsHistCount)); e.alu32i(0, RAX, 1); e.st32(m(R11, o.nsHistCount), RAX);
-        e.st64(m(R10, o.vuCycle), RDX);
-        e.ld64(RAX, m(R11, o.vuNextCommit));
-        e.alu64(0x39, RDX, RAX);
-        const size_t noCommit = a.jcc(0x2);                                                    // jb: end < nextCommit
-        a.movRR(kArg0, R10);                                                                   // commitDue(VU1Interpreter &)
-        a.call(reinterpret_cast<const void *>(&VU1NativeAccess::commitDue));
-        e.ld64(R10, m(RBX, o.ctxVu));
-        e.ld64(R11, m(R10, o.vuNative));
-        a.movRR32(R8, R13); e.alu32i(4, R8, pcMaskImm);
-        a.lea(R9, R11, static_cast<int32_t>(o.nsSlots));
-        a.movRR32(RCX, R8); e.shl32(RCX, 4); e.alu32i(4, RCX, slotMaskImm);
-        e.alu64(0x01, R9, RCX);
-        e.ld64(RCX, m(RBX, o.ctxSlot));
-        e.ld64(RDX, m(RBX, o.ctxStart)); e.movzx16(R8, m(RCX, o.slIdleEnd)); e.alu64(0x01, RDX, R8);
-        a.patch(noCommit, a.c.size());
+        if (fastEdge)
+        {
+            e.st64(m(R10, o.vuCycle), RDX);
+        }
+        else
+        {
+            e.ld32(RAX, m(R11, o.nsHistNext));
+            e.imul64i(RAX, RAX, static_cast<int32_t>(o.histSize));
+            a.lea(RCX, R11, static_cast<int32_t>(o.nsHist));
+            e.alu64(0x01, RAX, RCX);                                                               // &hist[histNext]
+            e.ld64(RCX, m(RBX, o.ctxSlot));
+            e.ld64(R8, m(RCX, o.slBt)); e.st64(m(RAX, o.hBt), R8);
+            e.ld64(R8, m(RBX, o.ctxCyc)); e.st64(m(RAX, o.hCyc), R8);
+            e.ld32(R8, m(RBX, o.ctxCycId)); e.st32(m(RAX, o.hCycId), R8);
+            e.ld64(R8, m(RBX, o.ctxStart)); e.st64(m(RAX, o.hStart), R8);
+            e.st64(m(RAX, o.hEnd), RDX);
+            e.ld32(RAX, m(R11, o.nsHistNext)); e.alu32i(0, RAX, 1); e.alu32i(4, RAX, static_cast<int32_t>(o.histMask));
+            e.st32(m(R11, o.nsHistNext), RAX);
+            e.ld32(RAX, m(R11, o.nsHistCount)); e.alu32i(0, RAX, 1); e.st32(m(R11, o.nsHistCount), RAX);
+            e.st64(m(R10, o.vuCycle), RDX);
+            e.ld64(RAX, m(R11, o.vuNextCommit));
+            e.alu64(0x39, RDX, RAX);
+            const size_t noCommit = a.jcc(0x2);                                                    // jb: end < nextCommit
+            a.movRR(kArg0, R10);                                                                   // commitDue(VU1Interpreter &)
+            a.call(reinterpret_cast<const void *>(&VU1NativeAccess::commitDue));
+            e.ld64(R10, m(RBX, o.ctxVu));
+            e.ld64(R11, m(R10, o.vuNative));
+            a.movRR32(R8, R13); e.alu32i(4, R8, pcMaskImm);
+            a.lea(R9, R11, static_cast<int32_t>(o.nsSlots));
+            a.movRR32(RCX, R8); e.shl32(RCX, 4); e.alu32i(4, RCX, slotMaskImm);
+            e.alu64(0x01, R9, RCX);
+            e.ld64(RCX, m(RBX, o.ctxSlot));
+            e.ld64(RDX, m(RBX, o.ctxStart)); e.movzx16(R8, m(RCX, o.slIdleEnd)); e.alu64(0x01, RDX, R8);
+            a.patch(noCommit, a.c.size());
+        }
         // ---- counters and the successor's ctx, in chain()'s order -------------------------------------------------
         e.ld64(RCX, m(RBX, o.ctxSlot));
         e.movzx16(R8, m(RCX, o.slPairs));
@@ -2577,7 +2764,13 @@ namespace vu1x
         e.ld64(RAX, m(R9, o.slTail));
         a.testRaxRax();
         const size_t noTail = a.jcc(CC_E);
-        e.ld32(RCX, m(R11, o.nsHistNext)); e.imul64i(RCX, RCX, static_cast<int32_t>(o.histSize));
+        e.ld32(RCX, m(R11, o.nsHistNext));
+        if (fastEdge)
+        {
+            a.movRR32(R8, RCX); e.alu32i(0, R8, 1); e.alu32i(4, R8, static_cast<int32_t>(o.histMask));
+            e.st32(m(R11, o.nsHistNext), R8);
+        }
+        e.imul64i(RCX, RCX, static_cast<int32_t>(o.histSize));
         a.lea(R8, R11, static_cast<int32_t>(o.nsHist)); e.alu64(0x01, RCX, R8);
         a.lea(RCX, RCX, static_cast<int32_t>(o.hTail));
         e.st64(m(RCX, o.tDesc), RAX);
@@ -2602,6 +2795,8 @@ namespace vu1x
         // Avoid repeated byte-vector reallocations while emitting a new block.
         a.c.reserve(256u + blk.stmts.size() * 160u);
         Ctx cx{a, E{a, avxEnabled()}, {}, workingClipOff, blk.codeMask};
+        cx.trackMac = blk.trackMac;
+        cx.fastClip = blk.fastClip;
         const bool inl = inlineEnabled();
         emitPrologue(a);
         const size_t bodyStart = a.c.size();
@@ -2703,7 +2898,7 @@ namespace vu1x
             // gow-native-pc (patch 88): with GOW_VU1_BLOCKCODE=1 the common transition is emitted here; its failed checks
             // fall through to the chainFn sequence right below, which is the unmodified path.
             if (blockCode() && arenaSpan != 0u && !vu1op::enabled())
-                emitBlockCodeEdge(cx, arenaLo, arenaSpan);
+                emitBlockCodeEdge(cx, arenaLo, arenaSpan, bodyStart, !blk.readsEntry && !blk.hasTail);
             a.movRR(kArg0, RBX);
             a.movRR32(kArg1, R13);
             a.call(reinterpret_cast<const void *>(&VU1NativeAccess::chainFn));
@@ -2783,8 +2978,8 @@ namespace vu1x
             const char *gv = std::getenv("GOW_VU1N_X64");
             const bool e = bv ? (bv[0] && bv[0] != '0') : !(gv && gv[0] == '0');
             if (e)
-                std::fprintf(stderr, "[vu1x] x86-64 JIT on (inline tier %s, %s, speculation %s, fast %s)\n", inlineEnabled() ? "on" : "off",
-                             avxEnabled() ? "AVX" : "SSE4.1", speculateEnabled() ? "on" : "off", fastMode() ? "on" : "off");
+                std::fprintf(stderr, "[vu1x] x86-64 JIT on (inline tier %s, %s%s, speculation %s, fast %s)\n", inlineEnabled() ? "on" : "off",
+                             avxEnabled() ? "AVX" : "SSE4.1", fmaEnabled() ? "+FMA3" : "", speculateEnabled() ? "on" : "off", fastMode() ? "on" : "off");
             return e;
         }();
         return on;
@@ -2805,13 +3000,14 @@ namespace vu1x
     }
 
     // translate + emit + register under `key`; the caller holds g.mutex
-    bool build(State &g, uint32_t pc, const uint32_t *words, uint32_t count, uint64_t key, L128 entry, uint32_t codeSize = 16384u)
+    bool build(State &g, uint32_t pc, const uint32_t *words, uint32_t count, uint64_t key, L128 entry, uint32_t codeSize = 16384u,
+               bool trackMac = true, bool fastClip = false)
     {
         const auto t0 = std::chrono::steady_clock::now();
         auto blk = std::make_unique<Block>();
         blk->imms.reserve(8u * count + 16u);
         blk->stmts.reserve(8u * count + 16u);
-        if (!translate(pc, words, count, *blk, entry, codeSize))
+        if (!translate(pc, words, count, *blk, entry, codeSize, trackMac, fastClip))
         {
             g.failed.insert(key);
             ++g.unsupported;
@@ -2854,14 +3050,15 @@ namespace vu1x
     // with; its clean VF lanes are the entry assumption (speculation: the code skips nrm() on them, the runtime checks
     // them on every entry and despeculate() replaces the block when a check fails).
     bool compile(uint32_t pc, const uint32_t *words, uint32_t count, uint64_t key, uint32_t workingClipOff,
-                 const VU1State *entryState, uint32_t codeSize = 16384u)
+                 const VU1State *entryState, uint32_t codeSize = 16384u, bool trackMac = true, bool fastClip = false)
     {
         State &g = state();
         std::lock_guard<std::mutex> lock(g.mutex);
         if (g.failed.count(key))
             return false;
         g.workingClipOff = workingClipOff;
-        return build(g, pc, words, count, key, entryState && speculateEnabled() ? cleanLanes(*entryState) : L128{}, codeSize);
+        const L128 entryLanes = (!fastMode() && entryState && speculateEnabled()) ? cleanLanes(*entryState) : L128{};
+        return build(g, pc, words, count, key, entryLanes, codeSize, trackMac, fastClip);
     }
 
     // An entry lane check failed for the block whose code is fn: when it is a speculative JIT block, compile it again for
@@ -2879,7 +3076,7 @@ namespace vu1x
         old.replaced = true;
         ++g.despeculated;
         const std::vector<uint32_t> words = old.words;
-        return build(g, old.pc, words.data(), old.count, old.key, L128{}, old.codeSize);
+        return build(g, old.pc, words.data(), old.count, old.key, L128{}, old.codeSize, old.trackMac, old.fastClip);
     }
 }
 

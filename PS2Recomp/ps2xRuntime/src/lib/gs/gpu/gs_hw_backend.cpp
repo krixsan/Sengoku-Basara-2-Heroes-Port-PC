@@ -2894,9 +2894,85 @@ struct GSHwBackend::Impl
     unsigned presentSeqIndex = 0;
     uint64_t staleDisplaySubstitutions = 0;
     uint32_t staleDisplayFbp = 0, staleDisplaySource = 0;
-    struct UploadRecord { uint32_t lo, hi; uint64_t seq; };
-    std::vector<UploadRecord> uploadLog;
+    // O(1) VRAM block upload sequence (16,384 blocks = 4 MiB) + per-page write generation (512 pages = 4 MiB).
+    // Replaces the old O(4096) linear uploadLog scan (and eliminates its 2048-entry history truncation bug).
+    std::array<uint64_t, 16384> blockUploadSeq{};
+    std::array<uint64_t, 512> pageWriteGen{};
+    uint64_t vramWriteGen = 1u;
     uint64_t clutHash = 0;
+
+    struct ClutFullCacheEntry
+    {
+        bool valid = false;
+        uint32_t cbp = 0u;
+        uint8_t cpsm = 0u;
+        uint64_t gen = 0u;
+        uint64_t hash = 0u;
+        std::array<uint16_t, 512> clut{};
+    };
+    struct ClutPartialCacheEntry
+    {
+        bool valid = false;
+        uint32_t cbp = 0u;
+        uint8_t cpsm = 0u;
+        uint8_t csa = 0u;
+        bool fourBit = false;
+        uint64_t gen = 0u;
+        uint32_t first = 0u;
+        uint32_t count = 0u;
+        std::array<uint32_t, 256> words{};
+    };
+    std::array<ClutFullCacheEntry, 512> clutFullCache{};
+    std::array<ClutPartialCacheEntry, 512> clutPartialCache{};
+    bool lastFullClutValid = false;
+    uint32_t lastFullClutCbp = 0u;
+    uint8_t lastFullClutCpsm = 0u;
+    uint64_t lastFullClutGen = 0u;
+    bool lastPartialClutValid = false;
+    uint32_t lastPartialClutCbp = 0u;
+    uint8_t lastPartialClutCpsm = 0u;
+    uint8_t lastPartialClutCsm = 0u;
+    uint8_t lastPartialClutCsa = 0u;
+    bool lastPartialClutFourBit = false;
+    GSTexClutReg lastPartialClutTexclut{};
+    uint64_t lastPartialClutGen = 0u;
+
+    void markBlocksUploaded(uint32_t lo, uint32_t hi, bool bytesChanged)
+    {
+        const uint64_t seq = ++writeSeq;
+        if (hi <= lo)
+            return;
+        const auto markRange = [&](uint32_t a, uint32_t b, uint64_t gen)
+        {
+            if (a >= 16384u)
+                return;
+            if (b > 16384u)
+                b = 16384u;
+            for (uint32_t blk = a; blk < b; ++blk)
+                blockUploadSeq[blk] = seq;
+            if (bytesChanged && a < b)
+            {
+                const uint32_t pLo = a >> 5u;
+                const uint32_t pHi = std::min<uint32_t>((b + 31u) >> 5u, 512u);
+                for (uint32_t p = pLo; p < pHi; ++p)
+                    pageWriteGen[p] = gen;
+            }
+        };
+        const uint64_t gen = bytesChanged ? ++vramWriteGen : vramWriteGen;
+        markRange(lo, hi, gen);
+        if (hi > 16384u)
+            markRange(0u, hi - 16384u, gen);
+    }
+
+    void resetClutCaches()
+    {
+        for (auto &e : clutFullCache)
+            e.valid = false;
+        for (auto &e : clutPartialCache)
+            e.valid = false;
+        lastFullClutValid = false;
+        lastPartialClutValid = false;
+    }
 
     struct Stats
     {
@@ -3962,13 +4038,14 @@ struct GSHwBackend::Impl
         const bool highByte = tpsm == GS_PSM_T8H || tpsm == GS_PSM_T4HL || tpsm == GS_PSM_T4HH;
         for (RenderTarget &t : targets)
         {
-            if (t.usedW == 0u || (highByte && t.psm == GS_PSM_CT24) || overwrittenByDepth(t))
+            if (t.usedW == 0u || (highByte && t.psm == GS_PSM_CT24))
                 continue;
             const uint32_t tlo = t.fbp * 32u, thi = tlo + spanBlocks(t.psm, t.activeFbw, t.usedH);
             if (tbp < tlo || tbp >= thi)
                 continue;
-            if (!uploadedSinceDraw(t, tbp))
-                return &t;
+            if (uploadedSinceDraw(t, tbp) || overwrittenByDepth(t))
+                continue;
+            return &t;
         }
         return nullptr;
     }
@@ -4029,10 +4106,7 @@ struct GSHwBackend::Impl
         }
         if (drawSeq == 0u)
             return true;
-        for (const UploadRecord &u : uploadLog)
-            if (u.seq > drawSeq && u.lo <= tbp && tbp < u.hi)
-                return true;
-        return false;
+        return tbp < 16384u && blockUploadSeq[tbp] > drawSeq;
     }
 
     void setupReinterpret(const GSDrawState &s, RenderTarget &rt)
@@ -5175,6 +5249,162 @@ struct GSHwBackend::Impl
         ++stats.draws;
     }
 
+    void submitRun(const GSDrawState &s, const GSVertex *verts, const uint8_t *counts, uint32_t primCount)
+    {
+        const GSPrimType type = s.prim.type;
+        const bool tri = (type == GS_PRIM_TRIANGLE || type == GS_PRIM_TRISTRIP || type == GS_PRIM_TRIFAN);
+        const uint8_t fpsm = s.context.frame.psm;
+        const bool validFpsm = (fpsm == GS_PSM_CT32 || fpsm == GS_PSM_CT24 || fpsm == GS_PSM_CT16 || fpsm == GS_PSM_CT16S);
+        if (!tri || family16(fpsm) || !validFpsm)
+        {
+            GSPrimitiveBatch b{};
+            b.state = s;
+            uint32_t vIdx = 0u;
+            for (uint32_t i = 0u; i < primCount; ++i)
+            {
+                const uint32_t vc = counts[i];
+                b.vertexCount = static_cast<uint8_t>(vc);
+                for (uint32_t k = 0u; k < vc; ++k)
+                    b.vertices[k] = verts[vIdx + k];
+                vIdx += vc;
+                submit(b);
+            }
+            return;
+        }
+
+        flushShuffle();
+        for (const RenderTarget &t : targets)
+        {
+            if (t.fbp == s.context.frame.fbp && t.usedW != 0u && family16(t.psm) != family16(fpsm))
+            {
+                GSPrimitiveBatch b{};
+                b.state = s;
+                const uint32_t vc = std::min<uint32_t>(counts[0], 3u);
+                b.vertexCount = static_cast<uint8_t>(vc);
+                for (uint32_t k = 0u; k < vc; ++k)
+                    b.vertices[k] = verts[k];
+                submit(b);
+                stats.skippedPsm += (primCount > 1u) ? (primCount - 1u) : 0u;
+                return;
+            }
+        }
+
+        if (havePending && !sameState(pendingState, s))
+            flushPending();
+        if (!havePending)
+        {
+            pendingState = s;
+            havePending = true;
+        }
+
+        const GSContext &c = s.context;
+        const float zmax = zMaxFor(c.zbuf.psm);
+        const float dstScale = targetScaleFor(c.frame.fbw);
+        const bool fst = s.prim.fst;
+        const float half = 0.5f / dstScale;
+        const float offX = half - static_cast<float>(c.xyoffset.ofx) * (1.0f / 16.0f);
+        const float offY = half - static_cast<float>(c.xyoffset.ofy) * (1.0f / 16.0f);
+        const double invZMax = 1.0 / static_cast<double>(zmax);
+        const bool hasZMask = (zmax < 4294967295.0f);
+        const bool fixZ = hasZMask && basara::settings::fixZFighting();
+        const double wrapMod = (zmax < 70000.0f) ? 65536.0 : 16777216.0;
+        const uint64_t zMask = (zmax < 70000.0f) ? 0xFFFFull : 0xFFFFFFull;
+
+        auto pushFastVertex = [&](const GSVertex &v, float u, float tv)
+        {
+            if (pending.empty())
+                firstRawZ = v.z;
+            HwVertex &h = pending.emplace_back();
+            h.x = v.x + offX;
+            h.y = v.y + offY;
+            double zq = (v.z > 0.0) ? v.z : 0.0;
+            if (hasZMask)
+            {
+                if (fixZ)
+                {
+                    if (zq >= wrapMod)
+                        zq = std::fmod(zq, wrapMod);
+                }
+                else
+                {
+                    zq = static_cast<double>(static_cast<uint64_t>(zq) & zMask);
+                }
+            }
+            const double zn = zq * invZMax;
+            h.z = static_cast<float>((zn < 1.0) ? zn : 1.0);
+            h.r = v.r;
+            h.g = v.g;
+            h.b = v.b;
+            h.a = v.a;
+            h.s = v.s;
+            h.t = v.t;
+            h.q = v.q;
+            h.u = u;
+            h.v = tv;
+        };
+
+        pending.reserve(pending.size() + static_cast<size_t>(primCount) * 3u);
+
+        uint32_t vIdx = 0u;
+        for (uint32_t i = 0u; i < primCount; ++i)
+        {
+            const uint32_t vc = counts[i];
+            if (vc != 3u)
+            {
+                GSPrimitiveBatch b{};
+                b.state = s;
+                b.vertexCount = static_cast<uint8_t>(vc);
+                for (uint32_t k = 0u; k < vc; ++k)
+                    b.vertices[k] = verts[vIdx + k];
+                vIdx += vc;
+                submit(b);
+                if (!havePending)
+                {
+                    pendingState = s;
+                    havePending = true;
+                }
+                continue;
+            }
+
+            const GSVertex &v0 = verts[vIdx];
+            const GSVertex &v1 = verts[vIdx + 1u];
+            const GSVertex &v2 = verts[vIdx + 2u];
+            if (std::fabs(v0.x - v1.x) < 0.05f && std::fabs(v0.y - v1.y) < 0.05f &&
+                std::fabs(v0.x - v2.x) < 0.05f && std::fabs(v0.y - v2.y) < 0.05f)
+            {
+                GSPrimitiveBatch b{};
+                b.state = s;
+                b.vertexCount = 3u;
+                b.vertices[0] = v0;
+                b.vertices[1] = v1;
+                b.vertices[2] = v2;
+                vIdx += 3u;
+                submit(b);
+                if (!havePending)
+                {
+                    pendingState = s;
+                    havePending = true;
+                }
+                continue;
+            }
+
+            if (fst)
+            {
+                pushFastVertex(v0, static_cast<float>(v0.u) * (1.0f / 16.0f), static_cast<float>(v0.v) * (1.0f / 16.0f));
+                pushFastVertex(v1, static_cast<float>(v1.u) * (1.0f / 16.0f), static_cast<float>(v1.v) * (1.0f / 16.0f));
+                pushFastVertex(v2, static_cast<float>(v2.u) * (1.0f / 16.0f), static_cast<float>(v2.v) * (1.0f / 16.0f));
+            }
+            else
+            {
+                pushFastVertex(v0, 0.0f, 0.0f);
+                pushFastVertex(v1, 0.0f, 0.0f);
+                pushFastVertex(v2, 0.0f, 0.0f);
+            }
+            vIdx += 3u;
+            ++stats.draws;
+        }
+    }
+
     void flushPending()
     {
         GsOpScope opScope("flushPending");
@@ -5411,7 +5641,9 @@ struct GSHwBackend::Impl
                     earlySrc = nullptr;
                 earlyIsRtSample = (earlySrc != nullptr || earlyHasZSrc || findReinterpretSource(c.tex0.tbp0, c.tex0.psm) != nullptr);
             }
-            if (rt.fbw >= 8u && !earlyIsRtSample && c.zbuf.zmask && s.prim.tme && !verts.empty())
+            const bool needEarlyNearUi = (basara::settings::ssao() > 0) || anyHdrOrLevelAFxEnabled() ||
+                                         (basara::settings::anisotropy() > 1) || (basara::settings::spriteUpscale() > 0);
+            if (needEarlyNearUi && rt.fbw >= 8u && !earlyIsRtSample && c.zbuf.zmask && s.prim.tme && !verts.empty())
             {
                 float zLo = 2.0f, zHi = -1.0f;
                 for (const HwVertex &v : verts)
@@ -5887,7 +6119,7 @@ struct GSHwBackend::Impl
             uSet1i(locSpriteUpscale, uc.spriteUpscale, 0);
         ++rt.version;
         rt.lastDrawSeq = ++writeSeq;
-        if (!verts.empty() && rt.fbw >= 8u && !isRtSample)
+        if (!verts.empty() && rt.fbw >= 8u && !isRtSample && (!s.prim.tme || basara::settings::isHud43Active()))
         {
             float vMinX = 1e9f, vMaxX = -1e9f, vMinY = 1e9f, vMaxY = -1e9f, vMinZ = 2.0f, vMaxZ = -1.0f;
             float maxVertRgb = 0.0f;
@@ -6436,6 +6668,11 @@ void GSHwBackend::Initialize(uint8_t *vram, uint32_t vramSize)
     m_impl->vram = vram;
     m_impl->vramSize = vramSize;
     m_impl->store.Initialize(vram, vramSize);
+    m_impl->blockUploadSeq.fill(0u);
+    m_impl->pageWriteGen.fill(0u);
+    m_impl->vramWriteGen = 1u;
+    m_impl->resetClutCaches();
+    m_impl->clutHash = m_impl->store.ClutHash();
     if (GSGL::HasCapturedHostContext())
     {
         // Create the GL context immediately on the GS worker while the host context is detached
@@ -6454,6 +6691,11 @@ void GSHwBackend::Reset()
     Impl &d = *m_impl;
     d.flushPending();
     d.store.Reset();
+    d.blockUploadSeq.fill(0u);
+    d.pageWriteGen.fill(0u);
+    d.vramWriteGen = 1u;
+    d.resetClutCaches();
+    d.clutHash = d.store.ClutHash();
     d.invertedZ.clear();
     d.lastHostUploads.clear();
     d.pendingHostXfer.active = false;
@@ -6491,16 +6733,168 @@ void GSHwBackend::Submit(const GSPrimitiveBatch &batch)
     d.submit(batch);
 }
 
+void GSHwBackend::SubmitRun(const GSDrawState &state, const GSVertex *verts, const uint8_t *counts, uint32_t primCount)
+{
+    if (primCount == 0u || !verts || !counts)
+        return;
+    Impl &d = *m_impl;
+    if (!d.ensure())
+        return;
+    d.submitRun(state, verts, counts, primCount);
+}
+
 void GSHwBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
 {
     Impl &d = *m_impl;
-    d.flushPending();
-    if (d.initialized)
-        d.store.LoadClut(tex0, texclut, [&d](const GSTex0Reg &t, uint32_t width, const uint16_t *xy, uint32_t count, uint32_t *words)
+    if (!d.store.CheckAndUpdateCld(tex0))
+        return;
+
+    const bool hasPendingDraws = d.havePending && !d.pending.empty();
+    if (hasPendingDraws)
+    {
+        const uint32_t pendLo = d.pendingState.context.frame.fbp * 32u;
+        const uint32_t pendHi = pendLo + spanBlocks(d.pendingState.context.frame.psm,
+                                                    std::max<uint32_t>(1u, d.pendingState.context.frame.fbw),
+                                                    512u);
+        if (tex0.cbp >= pendLo && tex0.cbp < pendHi)
+            d.flushPending();
+    }
+
+    const auto flushPendingIfIndexed = [&d]()
+    {
+        if (d.havePending && !d.pending.empty() && d.pendingState.prim.tme &&
+            (GSCpuInternal::isFourBitIndexedPsm(d.pendingState.context.tex0.psm) ||
+             GSCpuInternal::isEightBitIndexedPsm(d.pendingState.context.tex0.psm)))
+        {
+            d.flushPending();
+        }
+    };
+
+    // Rare case: CLUT source bytes live in a GPU render target rather than uploaded VRAM.
+    if (d.initialized && d.findReinterpretSource(tex0.cbp, tex0.cpsm) != nullptr)
+    {
+        flushPendingIfIndexed();
+        GSTex0Reg forceTex0 = tex0;
+        forceTex0.cld = 1u;
+        d.store.LoadClut(forceTex0, texclut, [&d](const GSTex0Reg &t, uint32_t width, const uint16_t *xy, uint32_t count, uint32_t *words)
                          { return d.clutFromTarget(t, width, xy, count, words); });
-    else
-        d.store.LoadClut(tex0, texclut);
+        d.clutHash = d.store.ClutHash();
+        d.lastFullClutValid = false;
+        d.lastPartialClutValid = false;
+        return;
+    }
+
+    const bool fourBit = GSCpuInternal::isFourBitIndexedPsm(tex0.psm);
+    const bool thirtyTwoBit = tex0.cpsm == GS_PSM_CT32 || tex0.cpsm == GS_PSM_CT24;
+    const uint64_t srcGen = (tex0.csm == 0u)
+                                ? std::max(d.pageWriteGen[(tex0.cbp >> 5u) & 511u],
+                                           d.pageWriteGen[((tex0.cbp >> 5u) + 1u) & 511u])
+                                : d.vramWriteGen;
+
+    // Fast path 1: Full-CLUT overwrite (T8/T8H + CT32/CT24 + CSM1 + CSA=0).
+    if (!fourBit && thirtyTwoBit && tex0.csm == 0u && tex0.csa == 0u)
+    {
+        if (d.lastFullClutValid &&
+            d.lastFullClutCbp == tex0.cbp &&
+            d.lastFullClutCpsm == tex0.cpsm &&
+            d.lastFullClutGen == srcGen)
+            return;
+
+        auto &entry = d.clutFullCache[tex0.cbp & 511u];
+        if (!entry.valid || entry.cbp != tex0.cbp || entry.cpsm != tex0.cpsm || entry.gen != srcGen)
+        {
+            d.store.DecodeCsm1Full32(tex0.cbp, tex0.cpsm, entry.clut);
+            entry.hash = GSTextureStore::HashClut(entry.clut);
+            entry.cbp = tex0.cbp;
+            entry.cpsm = tex0.cpsm;
+            entry.gen = srcGen;
+            entry.valid = true;
+        }
+        if (d.clutHash != entry.hash ||
+            std::memcmp(d.store.ClutData().data(), entry.clut.data(), sizeof(entry.clut)) != 0)
+        {
+            flushPendingIfIndexed();
+            d.store.SetClutData(entry.clut);
+            d.clutHash = entry.hash;
+            d.lastPartialClutValid = false;
+        }
+        d.lastFullClutValid = true;
+        d.lastFullClutCbp = tex0.cbp;
+        d.lastFullClutCpsm = tex0.cpsm;
+        d.lastFullClutGen = srcGen;
+        return;
+    }
+
+    // Fast path 2: Repeat partial CLUT (T4, CT16/CT16S, CSA!=0, or CSM2) unchanged since last load.
+    if (d.lastPartialClutValid &&
+        d.lastPartialClutCbp == tex0.cbp &&
+        d.lastPartialClutCpsm == tex0.cpsm &&
+        d.lastPartialClutCsm == tex0.csm &&
+        d.lastPartialClutCsa == tex0.csa &&
+        d.lastPartialClutFourBit == fourBit &&
+        d.lastPartialClutGen == srcGen &&
+        (tex0.csm == 0u ||
+         (d.lastPartialClutTexclut.cbw == texclut.cbw &&
+          d.lastPartialClutTexclut.cou == texclut.cou &&
+          d.lastPartialClutTexclut.cov == texclut.cov)))
+        return;
+
+    // Fast path 3: Cached CSM1 partial CLUT (T4 16-color, CT16/CT16S, or CSA!=0).
+    if (tex0.csm == 0u)
+    {
+        const uint32_t entryCount = fourBit ? 16u : 256u;
+        const bool loadCsm1Suffix = thirtyTwoBit && !fourBit;
+        const uint32_t destinationBase = (static_cast<uint32_t>(tex0.csa) & (thirtyTwoBit ? 0x0Fu : 0x1Fu)) << 4u;
+        const uint32_t first = loadCsm1Suffix ? destinationBase : 0u;
+        const uint32_t count = entryCount - first;
+        const uint32_t slot = (tex0.cbp ^ (static_cast<uint32_t>(tex0.csa) << 4u) ^ (fourBit ? 256u : 0u)) & 511u;
+        auto &entry = d.clutPartialCache[slot];
+        if (!entry.valid || entry.cbp != tex0.cbp || entry.cpsm != tex0.cpsm ||
+            entry.csa != tex0.csa || entry.fourBit != fourBit || entry.gen != srcGen)
+        {
+            d.store.DecodeCsm1Words(tex0, first, count, entry.words.data());
+            entry.cbp = tex0.cbp;
+            entry.cpsm = tex0.cpsm;
+            entry.csa = tex0.csa;
+            entry.fourBit = fourBit;
+            entry.gen = srcGen;
+            entry.first = first;
+            entry.count = count;
+            entry.valid = true;
+        }
+        if (d.store.ClutWordsDiffer(tex0, entry.first, entry.words.data(), entry.count))
+        {
+            flushPendingIfIndexed();
+            d.store.ApplyClutWords(tex0, entry.first, entry.words.data(), entry.count);
+            d.clutHash = d.store.ClutHash();
+            d.lastFullClutValid = false;
+        }
+        d.lastPartialClutValid = true;
+        d.lastPartialClutCbp = tex0.cbp;
+        d.lastPartialClutCpsm = tex0.cpsm;
+        d.lastPartialClutCsm = tex0.csm;
+        d.lastPartialClutCsa = tex0.csa;
+        d.lastPartialClutFourBit = fourBit;
+        d.lastPartialClutTexclut = texclut;
+        d.lastPartialClutGen = srcGen;
+        return;
+    }
+
+    // CSM2 fallback (rare).
+    flushPendingIfIndexed();
+    GSTex0Reg forceTex0 = tex0;
+    forceTex0.cld = 1u;
+    d.store.LoadClut(forceTex0, texclut);
     d.clutHash = d.store.ClutHash();
+    d.lastFullClutValid = false;
+    d.lastPartialClutValid = true;
+    d.lastPartialClutCbp = tex0.cbp;
+    d.lastPartialClutCpsm = tex0.cpsm;
+    d.lastPartialClutCsm = tex0.csm;
+    d.lastPartialClutCsa = tex0.csa;
+    d.lastPartialClutFourBit = fourBit;
+    d.lastPartialClutTexclut = texclut;
+    d.lastPartialClutGen = srcGen;
 }
 
 void GSHwBackend::BeginTransfer(const GSTransferCommand &command)
@@ -6548,9 +6942,7 @@ void GSHwBackend::BeginTransfer(const GSTransferCommand &command)
         const uint32_t lo = command.bitbltbuf.dbp, hi = lo + spanBlocks(command.bitbltbuf.dpsm, command.bitbltbuf.dbw, rows, lo);
         d.invalidateHostUploads(lo, hi);
         d.invalidateBlocks(lo, hi);
-        if (d.uploadLog.size() > 4096u)
-            d.uploadLog.erase(d.uploadLog.begin(), d.uploadLog.begin() + 2048);
-        d.uploadLog.push_back({lo, hi, ++d.writeSeq});
+        d.markBlocksUploaded(lo, hi, true);
     }
 }
 
@@ -6587,9 +6979,7 @@ void GSHwBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
             {
                 ++d.stats.xferSkips;
                 d.pendingHostXfer.active = false;
-                if (d.uploadLog.size() > 4096u)
-                    d.uploadLog.erase(d.uploadLog.begin(), d.uploadLog.begin() + 2048);
-                d.uploadLog.push_back({lo, hi, ++d.writeSeq});
+                d.markBlocksUploaded(lo, hi, false);
                 return;
             }
             d.invalidateHostUploads(lo, hi);
@@ -6645,9 +7035,7 @@ void GSHwBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
                 lo, hi, sizeBytes, h};
             d.pendingHostXfer.invalidated = true;
             d.pendingHostXfer.active = false;
-            if (d.uploadLog.size() > 4096u)
-                d.uploadLog.erase(d.uploadLog.begin(), d.uploadLog.begin() + 2048);
-            d.uploadLog.push_back({lo, hi, ++d.writeSeq});
+            d.markBlocksUploaded(lo, hi, true);
             if (watched && d.vram)
             {
                 static const long block = std::strtol(std::getenv("GOW_GS_HW_XFERWATCH"), nullptr, 16);
@@ -6662,9 +7050,11 @@ void GSHwBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
         d.invalidateHostUploads(lo, hi);
         d.invalidateBlocks(lo, hi);
         d.pendingHostXfer.invalidated = true;
-        if (d.uploadLog.size() > 4096u)
-            d.uploadLog.erase(d.uploadLog.begin(), d.uploadLog.begin() + 2048);
-        d.uploadLog.push_back({lo, hi, ++d.writeSeq});
+        d.markBlocksUploaded(lo, hi, true);
+    }
+    else if (d.pendingHostXfer.active && d.pendingHostXfer.invalidated)
+    {
+        d.markBlocksUploaded(d.pendingHostXfer.lo, d.pendingHostXfer.hi, true);
     }
     d.store.Upload(data, sizeBytes);
     if (watched && d.vram)
@@ -6731,6 +7121,10 @@ void GSHwBackend::WriteVram(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x
 {
     m_impl->lastHostUploads.clear();
     m_impl->store.Write(psm, base, bw, x, y, value);
+    ++m_impl->vramWriteGen;
+    m_impl->pageWriteGen.fill(m_impl->vramWriteGen);
+    m_impl->lastFullClutValid = false;
+    m_impl->lastPartialClutValid = false;
 }
 
 void GSHwBackend::SnapshotVram(std::vector<uint8_t> &out) const

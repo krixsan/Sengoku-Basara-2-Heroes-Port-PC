@@ -49,6 +49,17 @@ std::atomic<uint64_t> g_profVu1Us{0};
 std::atomic<uint64_t> g_profVu1Kicks{0};
 std::atomic<uint64_t> g_profVu1Cycles{0};
 std::atomic<uint64_t> g_profVu0Us{0};
+std::atomic<uint64_t> g_profXgkickUs{0};
+std::atomic<uint64_t> g_profMtvuWaitUs{0};
+std::atomic<uint64_t> g_profMtvuWaitCalls{0};
+std::atomic<uint64_t> g_profGsRingWaitUs{0};
+std::atomic<uint64_t> g_profGsWorkTotalUs{0};
+std::atomic<uint64_t> g_profGsWorkSubmitUs{0};
+std::atomic<uint64_t> g_profGsWorkClutUs{0};
+std::atomic<uint64_t> g_profGsWorkPresUs{0};
+std::atomic<uint64_t> g_profGsWorkFlushUs{0};
+std::atomic<uint64_t> g_profVif1SlowUnpacks{0};
+std::atomic<uint64_t> g_profVif1DirectUs{0};
 
 namespace
 {
@@ -409,6 +420,11 @@ namespace
         return (microseconds * EeScheduler::kEeClockHz + 999999ull) / 1000000ull;
     }
 
+    constexpr uint64_t nanosecondsToEeCycles(uint64_t nanoseconds)
+    {
+        return (nanoseconds * EeScheduler::kEeClockHz + 500000000ull) / 1000000000ull;
+    }
+
     std::chrono::nanoseconds eeCyclesToHostDuration(uint64_t cycles)
     {
         constexpr uint64_t kNanosecondsPerSecond = 1000000000ull;
@@ -419,6 +435,7 @@ namespace
     }
 
     constexpr uint64_t kVBlankPeriodCycles = microsecondsToEeCycles(16667u);
+    constexpr uint64_t kVBlankPeriodCyclesNtsc = nanosecondsToEeCycles(16683333ull);
     constexpr uint64_t kVBlankDurationCycles = microsecondsToEeCycles(500u);
     constexpr uint64_t kAlarmTickCycles = microsecondsToEeCycles(kAlarmTickMicroseconds);
 
@@ -2552,9 +2569,11 @@ void EeScheduler::processDueDeadlines()
                 // 120 ms (boot ELF/overlay init or big MC/shader hit), re-anchor cleanly at "now"
                 // so VBlankEnd doesn't fire retroactively and audio buffers can refill normally.
                 const int ffScale = basara::settings::activeFastForwardScale();
-                const auto basePeriod = basara::settings::framePacing()
+                const bool ntscPacing = basara::settings::framePacing();
+                const auto basePeriod = ntscPacing
                                             ? std::chrono::duration_cast<std::chrono::steady_clock::duration>(kVBlankPeriodNtsc)
                                             : std::chrono::duration_cast<std::chrono::steady_clock::duration>(kVBlankPeriod);
+                const uint64_t vbPeriodCycles = ntscPacing ? kVBlankPeriodCyclesNtsc : kVBlankPeriodCycles;
                 const auto hostVbPeriod = basePeriod / ffScale;
                 const auto hostVbDur = kVBlankDuration / ffScale;
                 const auto minAnchor = postDispatchNow - hostVbPeriod;
@@ -2565,7 +2584,7 @@ void EeScheduler::processDueDeadlines()
                 scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
                               anchor + hostVbDur,
                               EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
-                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,
+                scheduleEvent(scheduled.deadlineCycle + vbPeriodCycles,
                               anchor + hostVbPeriod,
                               EeEvent{EeEventType::VBlankStart, 0, 0});
                 if (isBasaraPerfEnabled())
@@ -2738,6 +2757,17 @@ void EeScheduler::processEvent(const EeEvent &event)
             const uint64_t vu0Kicks = g_profVu0Kicks.exchange(0u, std::memory_order_relaxed);
             const uint64_t vu0Cycles = g_profVu0Cycles.exchange(0u, std::memory_order_relaxed);
             const uint64_t gifDrainMs = g_profGifDrainUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t xgkickMs = g_profXgkickUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t mtvuWaitMs = g_profMtvuWaitUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t mtvuWaitCalls = g_profMtvuWaitCalls.exchange(0u, std::memory_order_relaxed);
+            const uint64_t gsRingWaitMs = g_profGsRingWaitUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t gsWorkTotalMs = g_profGsWorkTotalUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t gsWorkSubmitMs = g_profGsWorkSubmitUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t gsWorkClutMs = g_profGsWorkClutUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t gsWorkPresMs = g_profGsWorkPresUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t gsWorkFlushMs = g_profGsWorkFlushUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t vif1SlowUnpacks = g_profVif1SlowUnpacks.exchange(0u, std::memory_order_relaxed);
+            const uint64_t vif1DirectMs = g_profVif1DirectUs.exchange(0u, std::memory_order_relaxed) / 1000u;
             static uint64_t s_lastInterpInsns = 0u;
             const uint64_t totalInterpInsns = ps2_interpreter::interpretedInstructionCount();
             const uint64_t deltaInterpInsns = totalInterpInsns - s_lastInterpInsns;
@@ -2768,7 +2798,19 @@ void EeScheduler::processEvent(const EeEvent &event)
                << " vu0_kicks=" << vu0Kicks
                << " vu0_cyc=" << vu0Cycles
                << " gif_drain=" << gifDrainMs << "ms"
-               << " interp_insns=" << deltaInterpInsns << '\n';
+               << " xgkick=" << xgkickMs << "ms"
+               << " gs_ring_w=" << gsRingWaitMs << "ms"
+               << " mtvu_wait=" << mtvuWaitMs << "ms(" << mtvuWaitCalls << ")"
+               << " vif1_slow=" << vif1SlowUnpacks
+               << " vif_dir=" << vif1DirectMs << "ms"
+               << " interp_insns=" << deltaInterpInsns << '\n'
+               << "[perf:gs] total=" << gsWorkTotalMs << "ms"
+               << " submit=" << gsWorkSubmitMs << "ms"
+               << " draw=" << gsDrawMs << "ms"
+               << " up=" << gsUpMs << "ms"
+               << " clut=" << gsWorkClutMs << "ms"
+               << " pres=" << gsWorkPresMs << "ms"
+               << " flush=" << gsWorkFlushMs << "ms\n";
             if (g_worstVbStall.vbUs > 28000u)
             {
                 const WorstVbStall w = g_worstVbStall;
@@ -2883,7 +2925,26 @@ void EeScheduler::waitForEvent()
 {
     syncDeferredCycles(false);
     flushIopDebt();
-    waitIopWorkerTimed([this]() noexcept { m_runtime.advanceIopEeCycles(0u); }, m_vsyncTick, "iop_wait_idle");
+    bool hasIopWakeableWaiter = false;
+    for (const auto &entry : m_threads)
+    {
+        const GuestThread &gt = entry.second;
+        if (gt.status == EeThreadStatus::Waiting || gt.status == EeThreadStatus::WaitingSuspended)
+        {
+            if (gt.wait.reason == EeWaitReason::Semaphore ||
+                gt.wait.reason == EeWaitReason::EventFlag ||
+                gt.wait.reason == EeWaitReason::External ||
+                gt.wait.reason == EeWaitReason::Mpeg)
+            {
+                hasIopWakeableWaiter = true;
+                break;
+            }
+        }
+    }
+    if (hasIopWakeableWaiter)
+    {
+        waitIopWorkerTimed([this]() noexcept { m_runtime.advanceIopEeCycles(0u); }, m_vsyncTick, "iop_wait_idle");
+    }
     EeProfScope waitProf(g_profEeWaitUs);
     std::unique_lock lock(m_eventMutex);
     if (!m_events.empty() || m_stopRequested.load(std::memory_order_acquire))
